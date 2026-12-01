@@ -41,7 +41,7 @@ def make_app(state):
         return expected is None or got == f"Bearer {expected}"
 
     async def navigation(request):
-        return web.json_response([{"componentId": 16762589, "componentType": "Plant", "name": "ASV-Thery-Heule"}])
+        return web.json_response([{"componentId": 40000001, "componentType": "Plant", "name": "Example Home"}])
 
     async def energymanagement(request):
         if not authorized(request):
@@ -95,18 +95,18 @@ def test_login_read_write_restore(server):
     loop, state = server
 
     async def run():
-        client = SunnyPortalClient("jordy@example.com", "secret")
+        client = SunnyPortalClient("owner@example.com", "secret")
         try:
-            assert await client.get_plants() == [{"id": "16762589", "name": "ASV-Thery-Heule"}]
+            assert await client.get_plants() == [{"id": "40000001", "name": "Example Home"}]
             assert state["auth_params"]["code_challenge_method"] == "S256"
-            cfg = await client.get_battery_config("16762589")
+            cfg = await client.get_battery_config("40000001")
             assert not cfg.is_active and cfg.windows == [] and cfg.max_charging_power == 15000
 
             window = ChargingWindow.build("01:00", "07:00", 4000, ["Tuesday"], 15000)
-            new = await client.set_battery_windows("16762589", active=True, windows=[window])
+            new = await client.set_battery_windows("40000001", active=True, windows=[window])
             assert new.is_active and new.windows == [window]
 
-            restored = await client.set_battery_windows("16762589", active=False, windows=[])
+            restored = await client.set_battery_windows("40000001", active=False, windows=[])
             assert not restored.is_active and restored.windows == []
             assert state["config"] == REAL_CONFIG
             assert state["puts"][0]["forecastBasedBatteryCharging"] == REAL_CONFIG["forecastBasedBatteryCharging"]
@@ -120,11 +120,11 @@ def test_refresh_on_401(server):
     loop, state = server
 
     async def run():
-        client = SunnyPortalClient("jordy@example.com", "secret")
+        client = SunnyPortalClient("owner@example.com", "secret")
         try:
-            await client.get_battery_config("16762589")  # AT1
+            await client.get_battery_config("40000001")  # AT1
             state["valid_token"] = "AT2"  # server now rejects AT1
-            await client.get_battery_config("16762589")
+            await client.get_battery_config("40000001")
             grants = [c["grant_type"] for c in state["token_calls"]]
             assert grants == ["authorization_code", "refresh_token"]
         finally:
@@ -137,7 +137,7 @@ def test_bad_password(server):
     loop, _ = server
 
     async def run():
-        client = SunnyPortalClient("jordy@example.com", "wrong")
+        client = SunnyPortalClient("owner@example.com", "wrong")
         try:
             with pytest.raises(SunnyPortalAuthError):
                 await client.login()

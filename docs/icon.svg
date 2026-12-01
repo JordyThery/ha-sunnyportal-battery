@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#243C64"/><stop offset="1" stop-color="#0E172B"/></linearGradient>
+    <linearGradient id="cell" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#55A0FF"/><stop offset="1" stop-color="#1D62DE"/></linearGradient>
+    <linearGradient id="moon" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFE08A"/><stop offset="1" stop-color="#F5B83D"/></linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
+  <!-- battery: outline, terminal, charge with a clock (a time window) -->
+  <rect x="212" y="412" width="540" height="340" rx="66" fill="#C9D5E6"/>
+  <rect x="752" y="512" width="48" height="140" rx="18" fill="#C9D5E6"/>
+  <rect x="244" y="444" width="476" height="276" rx="40" fill="#14223D"/>
+  <rect x="268" y="468" width="284" height="228" rx="24" fill="url(#cell)"/>
+  <circle cx="410" cy="582" r="76" fill="none" stroke="#EAF2FF" stroke-width="18"/>
+  <path d="M410 534 V582 L444 605" fill="none" stroke="#EAF2FF" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- crescent moon: overnight -->
+  <path d="M712.3,198.2 A120,120 0 1,0 827.6,371.1 A104,104 0 0,1 712.3,198.2 Z" fill="url(#moon)"/>
+</svg>

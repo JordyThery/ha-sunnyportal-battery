@@ -12,17 +12,17 @@ from custom_components.sunnyportal_battery.const import DOMAIN
 
 from .conftest import REAL_CONFIG
 
-PREFIX = "sunny_portal_asv_thery_heule"
+PREFIX = "sunny_portal_example_home"
 
 
 async def _setup(hass: HomeAssistant):
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
     assert result["type"] is FlowResultType.FORM
     result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {"username": "jordy@example.com", "password": "secret"}
+        result["flow_id"], {"username": "owner@example.com", "password": "secret"}
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY, result
-    assert result["data"]["plant_id"] == "16762589"
+    assert result["data"]["plant_id"] == "40000001"
     await hass.async_block_till_done()
     return result["result"]
 
@@ -30,7 +30,7 @@ async def _setup(hass: HomeAssistant):
 async def test_bad_password(hass: HomeAssistant, portal):
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
     result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {"username": "jordy@example.com", "password": "wrong"}
+        result["flow_id"], {"username": "owner@example.com", "password": "wrong"}
     )
     assert result["errors"] == {"base": "invalid_auth"}
 

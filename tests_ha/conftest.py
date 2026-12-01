@@ -44,7 +44,7 @@ class FakePortal:
 
             async def get_plants(self):
                 await self.login()
-                return [{"id": "16762589", "name": "ASV-Thery-Heule"}]
+                return [{"id": "40000001", "name": "Example Home"}]
 
             async def get_battery_config(self, plant_id):
                 return BatteryConfig(copy.deepcopy(portal.config))

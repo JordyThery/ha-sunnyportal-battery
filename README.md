@@ -1,59 +1,87 @@
-# Sunny Portal Battery for Home Assistant
+<p align="center">
+  <img src="docs/icon.png" width="128" alt="Sunny Portal Battery icon">
+</p>
 
-Control the **battery charging time windows** of a Sunny Home Manager 2.0 system in
-[Sunny Portal powered by ennexOS](https://ennexos.sunnyportal.com) from Home Assistant, without
-opening the SMA portal.
+# Sunny Portal Battery
 
-Sunny Portal's time-controlled battery charging (Configuration > Energy management > Battery)
-charges the battery at a fixed power during a time window, from PV first and from the grid for the
-rest. A window at 0 W keeps the battery from both charging and discharging. Up to 12 windows per
-week are supported.
+*Charge or hold your home battery overnight, from Home Assistant.*
 
-> Unofficial. This integration uses the same web API as the Sunny Portal web app and can break if
-> SMA changes it.
+[![Latest release](https://img.shields.io/github/v/release/JordyThery/ha-sunnyportal-battery?label=release)](https://github.com/JordyThery/ha-sunnyportal-battery/releases/latest)
+[![HACS: custom repository](https://img.shields.io/badge/HACS-custom-orange)](https://hacs.xyz/docs/faq/custom_repositories)
+![Home Assistant 2025.1+](https://img.shields.io/badge/Home%20Assistant-2025.1%2B-blue)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-## Entities
+A Home Assistant integration for SMA systems managed by a **Sunny Home Manager 2.0** in Sunny Portal powered by ennexOS. It sets the battery’s time-controlled charging windows, so you can charge the battery at a cheap night tariff, or keep it from emptying into an electric car, without opening Sunny Portal.
 
-| Entity | What it does |
-|---|---|
-| **Charge battery tonight** (button) | Adds a window for the coming night (default 01:00–07:00) at the *Overnight charging power*, then removes it again after the window ends. |
-| **Hold battery tonight** (button) | Same window at 0 W: the battery neither charges nor discharges overnight, e.g. while an EV charges. |
-| **Cancel tonight** (button) | Removes the window added by one of the buttons above. |
-| **Clear all charging windows** (button) | Removes every window and turns time-controlled charging off. |
-| **Time-controlled battery charging** (switch) | Turns the feature on or off in Sunny Portal, keeping the windows. |
-| **Overnight charging power** (number) | Power used by *Charge battery tonight*. Default 4000 W. |
-| **Charging windows** (sensor) | Number of windows; the windows are in the attributes. |
-| **Tonight** (sensor) | `off`, `charge` or `hold` for the coming night. |
+## What it does
 
-"Tonight" means the next occurrence of the window that has not ended yet: pressing at 22:00 on
-Monday targets Tuesday 01:00–07:00; pressing at 00:30 on Tuesday also targets Tuesday.
-Windows you created yourself in Sunny Portal are left alone.
+Sunny Portal’s time-controlled battery charging (Configuration › Energy management › Battery) charges the battery at a set power during a time window: from solar first, from the grid for the rest. A window at 0 W keeps the battery from charging and from discharging. The Sunny Home Manager carries the windows out; this integration sets them.
 
-All buttons and the switch can be exposed to Apple Home through the HomeKit Bridge integration.
+- **Charge battery tonight:** a window for the coming night (01:00–07:00 by default) at the *Overnight charging power*. It is removed again a minute after it ends, so it applies to one night only.
+- **Hold battery tonight:** the same window at 0 W. The battery keeps its charge overnight, for example while an electric car charges from the grid.
+- **Cancel tonight:** removes the window one of these buttons added, straight away.
+- **Clear all charging windows:** removes every window and turns time-controlled charging off.
+- **Time-controlled battery charging** (switch): turns the feature on or off in Sunny Portal and keeps the windows.
+- **Overnight charging power** (number): the power *Charge battery tonight* uses. 4000 W by default, up to the maximum your system allows.
+- **Charging windows** (sensor): how many windows are set, with each window in the attributes.
+- **Tonight** (sensor): `off`, `charge` or `hold` for the coming night.
+- **Services** for automations and scripts: `charge_tonight` (with an optional power), `hold_tonight`, `cancel_tonight`, `clear_windows`, `add_window` and `set_windows`. Times are `HH:MM` in 5-minute steps; a window can’t cross midnight, so split it in two. Up to 12 windows per week.
+- **Apple Home:** the buttons and the switch can be added to Apple Home through Home Assistant’s HomeKit Bridge.
 
-## Services
+“Tonight” is the next window that hasn’t ended yet: pressing at 22:00 on Monday sets Tuesday 01:00–07:00, and so does pressing at 00:30 on Tuesday. Windows you set yourself in Sunny Portal are left alone.
 
-`sunnyportal_battery.charge_tonight` (optional `power`), `hold_tonight`, `cancel_tonight`,
-`clear_windows`, `add_window` (`start`, `end`, `power`, `days`) and `set_windows` (`windows`: a list
-of `{start, end, power, days}`). Times are `HH:MM` in 5-minute steps; a window cannot cross
-midnight (split it in two). Omit `power` for the battery's nominal charging power.
+## Requirements
+
+- Home Assistant 2025.1 or later
+- An SMA system with a Sunny Home Manager 2.0 and a battery, in [Sunny Portal powered by ennexOS](https://ennexos.sunnyportal.com) (not Sunny Portal Classic)
+- The SMA ID you use to sign in to Sunny Portal
 
 ## Installation
 
-Copy `custom_components/sunnyportal_battery` into your Home Assistant `config/custom_components`
-folder (or add this repository to HACS as a custom repository) and restart Home Assistant. Then go to
-Settings > Devices & services > Add integration > **Sunny Portal Battery** and sign in with your
-SMA ID. The overnight start, end and default power are in the integration's options.
+With HACS: **HACS › ⋮ › Custom repositories**, add `https://github.com/JordyThery/ha-sunnyportal-battery` as an **Integration**, download **Sunny Portal Battery** and restart Home Assistant.
 
-## Credits
+By hand: copy `custom_components/sunnyportal_battery` into the `custom_components` folder of your Home Assistant configuration and restart Home Assistant.
 
-The SMA ID login follows the approach of
-[MauroDruwel/SMA-ennexOS-cloud](https://github.com/MauroDruwel/SMA-ennexOS-cloud) (MIT).
+Then go to **Settings › Devices & services › Add integration › Sunny Portal Battery** and sign in with your SMA ID. If your SMA ID has several systems, choose one. The overnight start, end and default power are in the integration’s **Configure** options.
+
+## Changes to your system
+
+The integration changes only Sunny Portal’s time-controlled battery charging, and only when you press a button, use the switch or the number, or call a service. Forecast-based and prioritized battery charging, peak load shaving and the optimization target are sent back as they were. It never changes your inverter’s own parameters.
+
+## Network use
+
+- SMA ID (`login.sma.energy`), to sign in.
+- Sunny Portal’s web API (`uiapi.sunnyportal.com`), to read and change the battery settings: a read every 15 minutes, and a write when you change something.
+
+This is the same web API the Sunny Portal website uses. SMA doesn’t publish it, so a change on SMA’s side can stop the integration from working until it is updated.
+
+## Where data is stored
+
+- Your SMA ID and password in Home Assistant’s configuration entry, like any other integration’s sign-in.
+- The overnight charging power and the window *Charge* or *Hold battery tonight* added, in Home Assistant’s `.storage`, so the window is still removed on time after a restart.
 
 ## Development
 
 ```sh
-pytest -c /dev/null tests                          # client and window logic, no Home Assistant needed
 pip install pytest-homeassistant-custom-component
-pytest                                             # Home Assistant integration tests (tests_ha)
+pytest                                                                        # the integration in Home Assistant
+pytest -c /dev/null --rootdir . -p no:homeassistant -p no:socket tests        # the sign-in and the window rules
 ```
+
+The tests make no network calls: Sunny Portal and SMA ID are replaced by local fakes.
+
+## Credits
+
+The SMA ID sign-in follows [SMA-ennexOS-cloud](https://github.com/MauroDruwel/SMA-ennexOS-cloud) by Mauro Druwel (MIT).
+
+## Support
+
+If Sunny Portal Battery saves you time, you can [buy me a coffee](https://buymeacoffee.com/jordythery). ☕️
+
+## Disclaimer
+
+This integration is provided as-is, without warranty of any kind. Use it at your own risk. This is a personal project. It is not affiliated with or endorsed by my employer, SMA or Home Assistant. Issues and pull requests are appreciated. Support is best-effort.
+
+## License
+
+[MIT](LICENSE)

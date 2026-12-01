@@ -11,7 +11,7 @@ from sunnyportal_battery.model import (
     normalize_time,
 )
 
-# Read from the user's Sunny Portal (GET /plants/{id}/energymanagement), 2026-12-01.
+# The shape GET /plants/{id}/energymanagement returns for a system without windows.
 REAL_CONFIG = {
     "priorityBasedBatteryCharging": {"isActive": False},
     "forecastBasedBatteryCharging": {
