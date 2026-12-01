@@ -55,6 +55,21 @@ def test_restore_original_body():
     assert body["forecastBasedBatteryCharging"] == REAL_CONFIG["forecastBasedBatteryCharging"]
 
 
+def test_read_format_with_seconds():
+    # As returned by GET .../energymanagement after the live test on 2026-12-01.
+    read = {
+        "isNominalChargingPower": False,
+        "chargingPower": 4000,
+        "timestampStartLocal": "01:00:00",
+        "timestampEndLocal": "07:00:00",
+        "validDays": ["Wednesday"],
+    }
+    window = ChargingWindow.from_api(read)
+    assert (window.start, window.end) == ("01:00", "07:00")
+    assert window.same_slot(ChargingWindow.build("01:00", "07:00", 4000, ["Wednesday"]))
+    assert window.to_api()["timestampStartLocal"] == "01:00"
+
+
 def test_roundtrip_and_nominal():
     w = ChargingWindow.build("22:00", "24:00", None, None)
     assert w.days == ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]

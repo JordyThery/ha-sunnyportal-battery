@@ -53,8 +53,12 @@ class FakePortal:
                 current = current or BatteryConfig(copy.deepcopy(portal.config))
                 body = current.put_body(active=active, windows=windows)
                 portal.puts.append(body)
+                stored = copy.deepcopy(body["timeframeBasedBatteryCharging"])
+                for tf in stored["timeframes"]:  # the real portal returns HH:MM:SS on read
+                    tf["timestampStartLocal"] += ":00"
+                    tf["timestampEndLocal"] += ":00"
                 portal.config["timeframeBasedBatteryCharging"] = {
-                    **body["timeframeBasedBatteryCharging"],
+                    **stored,
                     "maxChargingPower": portal.config["timeframeBasedBatteryCharging"]["maxChargingPower"],
                 }
                 return BatteryConfig(copy.deepcopy(portal.config))

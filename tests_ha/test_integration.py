@@ -57,8 +57,8 @@ async def test_hold_tonight_and_auto_cleanup(hass: HomeAssistant, portal, freeze
         {
             "isNominalChargingPower": False,
             "chargingPower": 0,
-            "timestampStartLocal": "01:00",
-            "timestampEndLocal": "07:00",
+            "timestampStartLocal": "01:00:00",
+            "timestampEndLocal": "07:00:00",
             "validDays": ["Wednesday"],  # Tuesday 22:00 -> the coming night is Wednesday 01:00
         }
     ]
@@ -101,7 +101,9 @@ async def test_existing_windows_are_kept(hass: HomeAssistant, portal, freezer):
     await hass.services.async_call("button", "press", {"entity_id": f"button.{PREFIX}_cancel_tonight"}, blocking=True)
     tf = portal.config["timeframeBasedBatteryCharging"]
     assert (
-        tf["isActive"] is True and len(tf["timeframes"]) == 1 and tf["timeframes"][0]["timestampStartLocal"] == "13:00"
+        tf["isActive"] is True
+        and len(tf["timeframes"]) == 1
+        and tf["timeframes"][0]["timestampStartLocal"] == "13:00:00"
     )
     await hass.services.async_call(
         "button", "press", {"entity_id": f"button.{PREFIX}_clear_all_charging_windows"}, blocking=True

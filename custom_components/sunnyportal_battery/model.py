@@ -55,6 +55,14 @@ def normalize_days(days: list[str] | str | None) -> list[str]:
     return sorted(result, key=WEEKDAYS.index)
 
 
+def _api_time(value: Any) -> str:
+    """Normalize a time from the API, keeping the raw text if it is not a recognisable time."""
+    try:
+        return normalize_time(str(value))
+    except WindowError:
+        return str(value)
+
+
 @dataclass
 class ChargingWindow:
     """One Sunny Portal battery charging time window."""
@@ -89,9 +97,10 @@ class ChargingWindow:
     @classmethod
     def from_api(cls, data: dict[str, Any]) -> ChargingWindow:
         nominal = bool(data.get("isNominalChargingPower"))
+        # Sunny Portal returns "01:00:00" on read but the web app writes "01:00".
         return cls(
-            start=str(data.get("timestampStartLocal", "")),
-            end=str(data.get("timestampEndLocal", "")),
+            start=_api_time(data.get("timestampStartLocal", "")),
+            end=_api_time(data.get("timestampEndLocal", "")),
             power=None if nominal else int(data.get("chargingPower") or 0),
             days=list(data.get("validDays") or []),
         )
