@@ -1,0 +1,12 @@
+{
+  "domain": "sunnyportal_battery",
+  "name": "Sunny Portal Battery",
+  "codeowners": ["@JordyThery"],
+  "config_flow": true,
+  "documentation": "https://github.com/JordyThery/ha-sunnyportal-battery",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/JordyThery/ha-sunnyportal-battery/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

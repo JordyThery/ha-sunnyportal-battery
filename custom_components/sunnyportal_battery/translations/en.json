@@ -1,0 +1,173 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Sunny Portal (ennexOS)",
+        "description": "Sign in with the SMA ID you use for ennexos.sunnyportal.com.",
+        "data": {
+          "username": "SMA ID (e-mail)",
+          "password": "Password"
+        }
+      },
+      "plant": {
+        "title": "Choose the system",
+        "data": {
+          "plant_id": "System"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Sign in again",
+        "description": "Sunny Portal rejected the stored credentials.",
+        "data": {
+          "username": "SMA ID (e-mail)",
+          "password": "Password"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "SMA ID rejected the e-mail or password.",
+      "cannot_connect": "Could not reach Sunny Portal.",
+      "no_plants": "No systems were found for this SMA ID."
+    },
+    "abort": {
+      "already_configured": "This system is already set up.",
+      "reauth_successful": "Signed in again."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Overnight window",
+        "description": "Used by the Charge tonight and Hold tonight buttons. Times are HH:MM in 5-minute steps; the window cannot cross midnight.",
+        "data": {
+          "night_start": "Start",
+          "night_end": "End",
+          "night_power": "Default charging power (W)"
+        }
+      }
+    },
+    "error": {
+      "invalid_window": "Use HH:MM on a 5-minute step, with the end after the start."
+    }
+  },
+  "entity": {
+    "switch": {
+      "time_controlled_charging": {
+        "name": "Time-controlled battery charging"
+      }
+    },
+    "sensor": {
+      "charging_windows": {
+        "name": "Charging windows"
+      },
+      "tonight": {
+        "name": "Tonight"
+      }
+    },
+    "button": {
+      "charge_tonight": {
+        "name": "Charge battery tonight"
+      },
+      "hold_tonight": {
+        "name": "Hold battery tonight"
+      },
+      "cancel_tonight": {
+        "name": "Cancel tonight"
+      },
+      "clear_windows": {
+        "name": "Clear all charging windows"
+      }
+    },
+    "number": {
+      "night_power": {
+        "name": "Overnight charging power"
+      }
+    }
+  },
+  "services": {
+    "charge_tonight": {
+      "name": "Charge battery tonight",
+      "description": "Adds a charging window for the coming night only; it is removed again after it ends.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Config entry",
+          "description": "Only needed with more than one Sunny Portal system."
+        },
+        "power": {
+          "name": "Power",
+          "description": "Charging power in W. Defaults to the Overnight charging power entity."
+        }
+      }
+    },
+    "hold_tonight": {
+      "name": "Hold battery tonight",
+      "description": "Adds a 0 W window for the coming night so the battery neither charges nor discharges.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Config entry",
+          "description": "Only needed with more than one Sunny Portal system."
+        }
+      }
+    },
+    "cancel_tonight": {
+      "name": "Cancel tonight",
+      "description": "Removes the window added by Charge or Hold tonight.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Config entry",
+          "description": "Only needed with more than one Sunny Portal system."
+        }
+      }
+    },
+    "clear_windows": {
+      "name": "Clear all charging windows",
+      "description": "Removes every charging window and turns time-controlled charging off.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Config entry",
+          "description": "Only needed with more than one Sunny Portal system."
+        }
+      }
+    },
+    "add_window": {
+      "name": "Add charging window",
+      "description": "Adds a weekly charging window (replaces one with the same days and times).",
+      "fields": {
+        "config_entry_id": {
+          "name": "Config entry",
+          "description": "Only needed with more than one Sunny Portal system."
+        },
+        "start": {
+          "name": "Start",
+          "description": "HH:MM, 5-minute steps."
+        },
+        "end": {
+          "name": "End",
+          "description": "HH:MM, after the start; 24:00 allowed."
+        },
+        "power": {
+          "name": "Power",
+          "description": "Charging power in W; 0 holds the battery. Leave empty for nominal power."
+        },
+        "days": {
+          "name": "Days",
+          "description": "Weekdays; leave empty for every day."
+        }
+      }
+    },
+    "set_windows": {
+      "name": "Set charging windows",
+      "description": "Replaces all charging windows (max 12) and turns time-controlled charging on.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Config entry",
+          "description": "Only needed with more than one Sunny Portal system."
+        },
+        "windows": {
+          "name": "Windows",
+          "description": "List of {start, end, power, days}."
+        }
+      }
+    }
+  }
+}

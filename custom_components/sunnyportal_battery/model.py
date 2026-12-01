@@ -1,0 +1,191 @@
+"""Pure data helpers for battery charging time windows (no Home Assistant imports)."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from datetime import datetime, time, timedelta
+from typing import Any
+
+from .const import MAX_TIMEFRAMES, WEEKDAYS
+
+_TIME_RE = re.compile(r"^(\d{1,2}):(\d{2})$")
+
+
+class WindowError(ValueError):
+    """Raised for an invalid charging window."""
+
+
+def normalize_time(value: str | time) -> str:
+    """Return HH:MM on a 5-minute grid. Accepts 'H:MM', 'HH:MM', 'HH:MM:SS' or time()."""
+    if isinstance(value, time):
+        hours, minutes = value.hour, value.minute
+    else:
+        text = str(value).strip()
+        if text.count(":") == 2:
+            text = text.rsplit(":", 1)[0]
+        match = _TIME_RE.match(text)
+        if not match:
+            raise WindowError(f"Invalid time '{value}', expected HH:MM")
+        hours, minutes = int(match.group(1)), int(match.group(2))
+    if hours == 24 and minutes == 0:
+        return "24:00"
+    if not (0 <= hours <= 23 and 0 <= minutes <= 59):
+        raise WindowError(f"Invalid time '{value}'")
+    if minutes % 5:
+        raise WindowError(f"Time '{value}' must be on a 5-minute step")
+    return f"{hours:02d}:{minutes:02d}"
+
+
+def normalize_days(days: list[str] | str | None) -> list[str]:
+    """Return weekday names in Sunny Portal spelling; None or 'daily' means every day."""
+    if days is None or days == "daily" or days == ["daily"]:
+        return list(WEEKDAYS)
+    if isinstance(days, str):
+        days = [days]
+    lookup = {d.lower(): d for d in WEEKDAYS}
+    lookup.update({d[:3].lower(): d for d in WEEKDAYS})
+    result: list[str] = []
+    for day in days:
+        name = lookup.get(str(day).strip().lower())
+        if not name:
+            raise WindowError(f"Unknown weekday '{day}'")
+        if name not in result:
+            result.append(name)
+    return sorted(result, key=WEEKDAYS.index)
+
+
+@dataclass
+class ChargingWindow:
+    """One Sunny Portal battery charging time window."""
+
+    start: str
+    end: str
+    power: int | None  # watts; None means the battery's nominal charging power
+    days: list[str] = field(default_factory=lambda: list(WEEKDAYS))
+
+    @classmethod
+    def build(
+        cls,
+        start: str | time,
+        end: str | time,
+        power: int | None,
+        days: list[str] | str | None = None,
+        max_power: int | None = None,
+    ) -> ChargingWindow:
+        start_s, end_s = normalize_time(start), normalize_time(end)
+        if start_s == "24:00":
+            raise WindowError("Start cannot be 24:00")
+        if end_s != "24:00" and end_s <= start_s:
+            raise WindowError("A window cannot cross midnight; split it in two")
+        if power is not None:
+            power = int(power)
+            if power < 0:
+                raise WindowError("Charging power cannot be negative")
+            if max_power is not None and power > max_power:
+                raise WindowError(f"Charging power {power} W exceeds the maximum {max_power} W")
+        return cls(start_s, end_s, power, normalize_days(days))
+
+    @classmethod
+    def from_api(cls, data: dict[str, Any]) -> ChargingWindow:
+        nominal = bool(data.get("isNominalChargingPower"))
+        return cls(
+            start=str(data.get("timestampStartLocal", "")),
+            end=str(data.get("timestampEndLocal", "")),
+            power=None if nominal else int(data.get("chargingPower") or 0),
+            days=list(data.get("validDays") or []),
+        )
+
+    def to_api(self) -> dict[str, Any]:
+        return {
+            "isNominalChargingPower": self.power is None,
+            "chargingPower": 0 if self.power is None else self.power,
+            "timestampStartLocal": self.start,
+            "timestampEndLocal": self.end,
+            "validDays": list(self.days),
+        }
+
+    def describe(self) -> str:
+        days = "daily" if len(self.days) == 7 else ", ".join(d[:3] for d in self.days)
+        power = "nominal" if self.power is None else f"{self.power} W"
+        return f"{days} {self.start}-{self.end} @ {power}"
+
+    def same_slot(self, other: ChargingWindow) -> bool:
+        return (self.start, self.end, self.days) == (other.start, other.end, other.days)
+
+
+@dataclass
+class BatteryConfig:
+    """The batteryManagementConfiguration block from Sunny Portal."""
+
+    raw: dict[str, Any]
+
+    @property
+    def timeframe_block(self) -> dict[str, Any]:
+        return self.raw.get("timeframeBasedBatteryCharging") or {}
+
+    @property
+    def is_active(self) -> bool:
+        return bool(self.timeframe_block.get("isActive"))
+
+    @property
+    def max_charging_power(self) -> int | None:
+        value = self.timeframe_block.get("maxChargingPower")
+        return int(value) if value is not None else None
+
+    @property
+    def windows(self) -> list[ChargingWindow]:
+        return [ChargingWindow.from_api(t) for t in self.timeframe_block.get("timeframes") or []]
+
+    def put_body(self, *, active: bool, windows: list[ChargingWindow]) -> dict[str, Any]:
+        """Body for PUT .../energymanagement/batteryConfig, keeping the other sections unchanged."""
+        if len(windows) > MAX_TIMEFRAMES:
+            raise WindowError(f"Sunny Portal allows at most {MAX_TIMEFRAMES} windows")
+        if active and not windows:
+            raise WindowError("Cannot activate time-controlled charging without a window")
+        priority = dict(self.raw.get("priorityBasedBatteryCharging") or {"isActive": False})
+        forecast = dict(
+            self.raw.get("forecastBasedBatteryCharging")
+            or {
+                "isActive": False,
+                "minimumStateOfCharge": 0,
+                "reducedRange": False,
+                "hasHybridInverterWithInitialConfiguration": False,
+            }
+        )
+        return {
+            "priorityBasedBatteryCharging": priority,
+            "timeframeBasedBatteryCharging": {
+                "isActive": active,
+                "timeframes": [w.to_api() for w in windows],
+            },
+            "forecastBasedBatteryCharging": forecast,
+        }
+
+
+def _end_on(day: datetime, end: str) -> datetime:
+    end_s = normalize_time(end)
+    if end_s == "24:00":
+        return (day + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    hours, minutes = (int(x) for x in end_s.split(":"))
+    return day.replace(hour=hours, minute=minutes, second=0, microsecond=0)
+
+
+def next_window_day(now: datetime, end: str) -> datetime:
+    """Date (as a local datetime) of the next occurrence of a same-day window ending at `end`.
+
+    Today if today's window has not ended yet (including while it is running), else tomorrow.
+    For a 01:00-07:00 window: Monday 22:00 -> Tuesday, Tuesday 00:30 -> Tuesday,
+    Tuesday 03:00 -> Tuesday (running), Tuesday 08:00 -> Wednesday.
+    """
+    if now < _end_on(now, end):
+        return now
+    return now + timedelta(days=1)
+
+
+def next_window_weekday(now: datetime, end: str) -> str:
+    return WEEKDAYS[next_window_day(now, end).weekday()]
+
+
+def next_window_end(now: datetime, end: str) -> datetime:
+    return _end_on(next_window_day(now, end), end)

@@ -1,0 +1,120 @@
+"""Sunny Portal Battery: control Sunny Home Manager battery charging windows from Home Assistant."""
+
+from __future__ import annotations
+
+import homeassistant.helpers.config_validation as cv
+import voluptuous as vol
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import CONF_PASSWORD, CONF_USERNAME, Platform
+from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.exceptions import HomeAssistantError
+
+from .api import SunnyPortalClient
+from .const import DOMAIN, WEEKDAYS
+from .coordinator import SunnyPortalCoordinator
+from .model import ChargingWindow, WindowError
+
+PLATFORMS = [Platform.SWITCH, Platform.SENSOR, Platform.BUTTON, Platform.NUMBER]
+
+type SunnyPortalConfigEntry = ConfigEntry[SunnyPortalCoordinator]
+
+_DAYS = vol.All(
+    cv.ensure_list, [vol.In([*WEEKDAYS, *(d[:3] for d in WEEKDAYS), *(d.lower() for d in WEEKDAYS), "daily"])]
+)
+_WINDOW = vol.Schema(
+    {
+        vol.Required("start"): cv.string,
+        vol.Required("end"): cv.string,
+        vol.Optional("power"): vol.Any(None, vol.All(vol.Coerce(int), vol.Range(min=0))),
+        vol.Optional("days"): _DAYS,
+    }
+)
+SET_WINDOWS_SCHEMA = vol.Schema(
+    {
+        vol.Optional("config_entry_id"): cv.string,
+        vol.Required("windows"): vol.All(cv.ensure_list, [_WINDOW]),
+    }
+)
+ADD_WINDOW_SCHEMA = _WINDOW.extend({vol.Optional("config_entry_id"): cv.string})
+ENTRY_ONLY_SCHEMA = vol.Schema({vol.Optional("config_entry_id"): cv.string})
+TONIGHT_SCHEMA = vol.Schema(
+    {
+        vol.Optional("config_entry_id"): cv.string,
+        vol.Optional("power"): vol.All(vol.Coerce(int), vol.Range(min=0)),
+    }
+)
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: SunnyPortalConfigEntry) -> bool:
+    client = SunnyPortalClient(entry.data[CONF_USERNAME], entry.data[CONF_PASSWORD])
+    coordinator = SunnyPortalCoordinator(hass, entry, client)
+    await coordinator.async_load()
+    await coordinator.async_config_entry_first_refresh()
+    entry.runtime_data = coordinator
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    entry.async_on_unload(entry.add_update_listener(_async_reload))
+    _register_services(hass)
+    return True
+
+
+async def _async_reload(hass: HomeAssistant, entry: SunnyPortalConfigEntry) -> None:
+    await hass.config_entries.async_reload(entry.entry_id)
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: SunnyPortalConfigEntry) -> bool:
+    coordinator = entry.runtime_data
+    coordinator.async_shutdown_cleanup()
+    unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    await coordinator.client.close()
+    return unloaded
+
+
+def _coordinator(hass: HomeAssistant, call: ServiceCall) -> SunnyPortalCoordinator:
+    entries = [e for e in hass.config_entries.async_loaded_entries(DOMAIN)]
+    wanted = call.data.get("config_entry_id")
+    if wanted:
+        entries = [e for e in entries if e.entry_id == wanted]
+    if len(entries) != 1:
+        raise HomeAssistantError("Specify config_entry_id: zero or several Sunny Portal Battery entries match")
+    return entries[0].runtime_data
+
+
+def _build(coordinator: SunnyPortalCoordinator, data: dict) -> ChargingWindow:
+    max_power = coordinator.data.max_charging_power if coordinator.data else None
+    try:
+        return ChargingWindow.build(data["start"], data["end"], data.get("power"), data.get("days"), max_power)
+    except WindowError as err:
+        raise HomeAssistantError(str(err)) from err
+
+
+def _register_services(hass: HomeAssistant) -> None:
+    if hass.services.has_service(DOMAIN, "set_windows"):
+        return
+
+    async def set_windows(call: ServiceCall) -> None:
+        coordinator = _coordinator(hass, call)
+        await coordinator.async_set_windows([_build(coordinator, w) for w in call.data["windows"]])
+
+    async def add_window(call: ServiceCall) -> None:
+        coordinator = _coordinator(hass, call)
+        await coordinator.async_add_window(_build(coordinator, call.data))
+
+    async def clear_windows(call: ServiceCall) -> None:
+        await _coordinator(hass, call).async_clear()
+
+    async def charge_tonight(call: ServiceCall) -> None:
+        coordinator = _coordinator(hass, call)
+        await coordinator.async_tonight(call.data.get("power", coordinator.night_power))
+
+    async def hold_tonight(call: ServiceCall) -> None:
+        await _coordinator(hass, call).async_tonight(0)
+
+    async def cancel_tonight(call: ServiceCall) -> None:
+        await _coordinator(hass, call).async_cancel_tonight()
+
+    hass.services.async_register(DOMAIN, "set_windows", set_windows, schema=SET_WINDOWS_SCHEMA)
+    hass.services.async_register(DOMAIN, "add_window", add_window, schema=ADD_WINDOW_SCHEMA)
+    hass.services.async_register(DOMAIN, "clear_windows", clear_windows, schema=ENTRY_ONLY_SCHEMA)
+    hass.services.async_register(DOMAIN, "charge_tonight", charge_tonight, schema=TONIGHT_SCHEMA)
+    hass.services.async_register(DOMAIN, "hold_tonight", hold_tonight, schema=ENTRY_ONLY_SCHEMA)
+    hass.services.async_register(DOMAIN, "cancel_tonight", cancel_tonight, schema=ENTRY_ONLY_SCHEMA)

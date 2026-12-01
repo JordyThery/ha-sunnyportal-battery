@@ -1,0 +1,69 @@
+"""Sensors: the configured charging windows and tonight's one-night window."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from homeassistant.components.sensor import SensorEntity
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
+
+from .entity import SunnyPortalEntity
+from .model import ChargingWindow
+
+
+async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddEntitiesCallback) -> None:
+    coordinator = entry.runtime_data
+    async_add_entities([ChargingWindowsSensor(coordinator), TonightSensor(coordinator)])
+
+
+class ChargingWindowsSensor(SunnyPortalEntity, SensorEntity):
+    """State: number of windows. Attributes: the windows themselves."""
+
+    _attr_icon = "mdi:calendar-clock"
+    _attr_native_unit_of_measurement = "windows"
+
+    def __init__(self, coordinator) -> None:
+        super().__init__(coordinator, "charging_windows")
+
+    @property
+    def native_value(self) -> int | None:
+        return len(self.coordinator.data.windows) if self.coordinator.data else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        data = self.coordinator.data
+        if not data:
+            return {}
+        return {
+            "active": data.is_active,
+            "max_charging_power": data.max_charging_power,
+            "windows": [
+                {"start": w.start, "end": w.end, "power": w.power, "days": w.days, "summary": w.describe()}
+                for w in data.windows
+            ],
+        }
+
+
+class TonightSensor(SunnyPortalEntity, SensorEntity):
+    """What the one-night buttons scheduled: off, charge or hold."""
+
+    _attr_icon = "mdi:weather-night"
+
+    def __init__(self, coordinator) -> None:
+        super().__init__(coordinator, "tonight")
+
+    @property
+    def native_value(self) -> str:
+        pending = self.coordinator.pending
+        if not pending:
+            return "off"
+        return "hold" if ChargingWindow.from_api(pending["window"]).power == 0 else "charge"
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        pending = self.coordinator.pending
+        if not pending:
+            return {"night_start": self.coordinator.night_start, "night_end": self.coordinator.night_end}
+        window = ChargingWindow.from_api(pending["window"])
+        return {"window": window.describe(), "removed_at": pending["remove_at"]}

@@ -1,0 +1,81 @@
+"""Home Assistant tests with an in-memory fake of Sunny Portal."""
+
+import copy
+from unittest.mock import patch
+
+import pytest
+
+from custom_components.sunnyportal_battery.api import SunnyPortalAuthError
+from custom_components.sunnyportal_battery.model import BatteryConfig
+
+pytest_plugins = "pytest_homeassistant_custom_component"
+
+REAL_CONFIG = {
+    "priorityBasedBatteryCharging": {"isActive": False},
+    "forecastBasedBatteryCharging": {
+        "isActive": False,
+        "minimumStateOfCharge": 0,
+        "reducedRange": False,
+        "hasHybridInverterWithInitialConfiguration": False,
+    },
+    "timeframeBasedBatteryCharging": {"isActive": False, "maxChargingPower": 15000, "timeframes": []},
+}
+
+
+class FakePortal:
+    def __init__(self):
+        self.config = copy.deepcopy(REAL_CONFIG)
+        self.puts = []
+        self.password = "secret"
+
+    def install(self):
+        portal = self
+
+        class FakeClient:
+            def __init__(self, username, password, session=None):
+                self.password = password
+
+            async def login(self):
+                if self.password != portal.password:
+                    raise SunnyPortalAuthError("bad")
+
+            async def close(self):
+                pass
+
+            async def get_plants(self):
+                await self.login()
+                return [{"id": "16762589", "name": "ASV-Thery-Heule"}]
+
+            async def get_battery_config(self, plant_id):
+                return BatteryConfig(copy.deepcopy(portal.config))
+
+            async def set_battery_windows(self, plant_id, *, active, windows, current=None):
+                current = current or BatteryConfig(copy.deepcopy(portal.config))
+                body = current.put_body(active=active, windows=windows)
+                portal.puts.append(body)
+                portal.config["timeframeBasedBatteryCharging"] = {
+                    **body["timeframeBasedBatteryCharging"],
+                    "maxChargingPower": portal.config["timeframeBasedBatteryCharging"]["maxChargingPower"],
+                }
+                return BatteryConfig(copy.deepcopy(portal.config))
+
+        return [
+            patch("custom_components.sunnyportal_battery.SunnyPortalClient", FakeClient),
+            patch("custom_components.sunnyportal_battery.config_flow.SunnyPortalClient", FakeClient),
+        ]
+
+
+@pytest.fixture(autouse=True)
+def auto_enable_custom_integrations(enable_custom_integrations):
+    yield
+
+
+@pytest.fixture
+def portal():
+    fake = FakePortal()
+    patches = fake.install()
+    for p in patches:
+        p.start()
+    yield fake
+    for p in patches:
+        p.stop()

@@ -1,0 +1,147 @@
+"""Client against a local fake of SMA ID (Keycloak) and the Sunny Portal UI API."""
+
+import asyncio
+import copy
+
+import pytest
+import sunnyportal_battery.api as api
+from aiohttp import web
+from sunnyportal_battery.api import SunnyPortalAuthError, SunnyPortalClient
+from sunnyportal_battery.model import ChargingWindow
+from test_model import REAL_CONFIG
+
+
+def make_app(state):
+    async def auth(request):
+        state["auth_params"] = dict(request.query)
+        return web.Response(
+            text='<html><form id="kc-form-login" action="/login-actions/authenticate?session_code=abc&amp;tab_id=1" method="post"></form></html>',
+            content_type="text/html",
+        )
+
+    async def authenticate(request):
+        form = await request.post()
+        if form.get("password") != "secret":
+            return web.Response(status=200, text="Invalid username or password")
+        return web.Response(
+            status=302, headers={"Location": "https://ennexos.sunnyportal.com/dashboard/initialize?state=x&code=CODE1"}
+        )
+
+    async def token(request):
+        form = await request.post()
+        state.setdefault("token_calls", []).append(dict(form))
+        if form["grant_type"] == "authorization_code":
+            assert form["code"] == "CODE1" and form["code_verifier"]
+        n = len(state["token_calls"])
+        return web.json_response({"access_token": f"AT{n}", "refresh_token": f"RT{n}", "expires_in": 300})
+
+    def authorized(request):
+        expected = state.get("valid_token")
+        got = request.headers.get("Authorization")
+        return expected is None or got == f"Bearer {expected}"
+
+    async def navigation(request):
+        return web.json_response([{"componentId": 16762589, "componentType": "Plant", "name": "ASV-Thery-Heule"}])
+
+    async def energymanagement(request):
+        if not authorized(request):
+            return web.Response(status=401)
+        return web.json_response({"batteryManagementConfiguration": state["config"]})
+
+    async def put_battery(request):
+        if not authorized(request):
+            return web.Response(status=401)
+        body = await request.json()
+        state.setdefault("puts", []).append(body)
+        cfg = state["config"]
+        cfg["timeframeBasedBatteryCharging"] = {
+            **body["timeframeBasedBatteryCharging"],
+            "maxChargingPower": cfg["timeframeBasedBatteryCharging"]["maxChargingPower"],
+        }
+        return web.Response(status=204)
+
+    app = web.Application()
+    app.router.add_get("/auth", auth)
+    app.router.add_post("/login-actions/authenticate", authenticate)
+    app.router.add_post("/token", token)
+    app.router.add_get("/api/v1/navigation", navigation)
+    app.router.add_get("/api/v1/plants/{pid}/energymanagement", energymanagement)
+    app.router.add_put("/api/v1/plants/{pid}/energymanagement/batteryConfig", put_battery)
+    return app
+
+
+@pytest.fixture
+def server():
+    state = {"config": copy.deepcopy(REAL_CONFIG)}
+    loop = asyncio.new_event_loop()
+    runner = web.AppRunner(make_app(state))
+    loop.run_until_complete(runner.setup())
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    loop.run_until_complete(site.start())
+    port = site._server.sockets[0].getsockname()[1]
+    base = f"http://127.0.0.1:{port}"
+    patches = {"AUTH_URL": f"{base}/auth", "TOKEN_URL": f"{base}/token", "API_BASE": f"{base}/api/v1"}
+    old = {k: getattr(api, k) for k in patches}
+    for k, v in patches.items():
+        setattr(api, k, v)
+    yield loop, state
+    for k, v in old.items():
+        setattr(api, k, v)
+    loop.run_until_complete(runner.cleanup())
+    loop.close()
+
+
+def test_login_read_write_restore(server):
+    loop, state = server
+
+    async def run():
+        client = SunnyPortalClient("jordy@example.com", "secret")
+        try:
+            assert await client.get_plants() == [{"id": "16762589", "name": "ASV-Thery-Heule"}]
+            assert state["auth_params"]["code_challenge_method"] == "S256"
+            cfg = await client.get_battery_config("16762589")
+            assert not cfg.is_active and cfg.windows == [] and cfg.max_charging_power == 15000
+
+            window = ChargingWindow.build("01:00", "07:00", 4000, ["Tuesday"], 15000)
+            new = await client.set_battery_windows("16762589", active=True, windows=[window])
+            assert new.is_active and new.windows == [window]
+
+            restored = await client.set_battery_windows("16762589", active=False, windows=[])
+            assert not restored.is_active and restored.windows == []
+            assert state["config"] == REAL_CONFIG
+            assert state["puts"][0]["forecastBasedBatteryCharging"] == REAL_CONFIG["forecastBasedBatteryCharging"]
+        finally:
+            await client.close()
+
+    loop.run_until_complete(run())
+
+
+def test_refresh_on_401(server):
+    loop, state = server
+
+    async def run():
+        client = SunnyPortalClient("jordy@example.com", "secret")
+        try:
+            await client.get_battery_config("16762589")  # AT1
+            state["valid_token"] = "AT2"  # server now rejects AT1
+            await client.get_battery_config("16762589")
+            grants = [c["grant_type"] for c in state["token_calls"]]
+            assert grants == ["authorization_code", "refresh_token"]
+        finally:
+            await client.close()
+
+    loop.run_until_complete(run())
+
+
+def test_bad_password(server):
+    loop, _ = server
+
+    async def run():
+        client = SunnyPortalClient("jordy@example.com", "wrong")
+        try:
+            with pytest.raises(SunnyPortalAuthError):
+                await client.login()
+        finally:
+            await client.close()
+
+    loop.run_until_complete(run())

@@ -1,0 +1,72 @@
+charge_tonight:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: sunnyportal_battery
+    power:
+      selector:
+        number:
+          min: 0
+          max: 15000
+          step: 100
+          unit_of_measurement: W
+hold_tonight:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: sunnyportal_battery
+cancel_tonight:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: sunnyportal_battery
+clear_windows:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: sunnyportal_battery
+add_window:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: sunnyportal_battery
+    start:
+      required: true
+      example: "01:00"
+      selector:
+        text:
+    end:
+      required: true
+      example: "07:00"
+      selector:
+        text:
+    power:
+      example: 4000
+      selector:
+        number:
+          min: 0
+          max: 15000
+          step: 100
+          unit_of_measurement: W
+    days:
+      example: ["Monday", "Wednesday"]
+      selector:
+        select:
+          multiple: true
+          options: [Monday, Tuesday, Wednesday, Thursday, Friday, Saturday, Sunday]
+set_windows:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: sunnyportal_battery
+    windows:
+      required: true
+      example: '[{"start": "01:00", "end": "07:00", "power": 4000, "days": ["Monday"]}]'
+      selector:
+        object:
