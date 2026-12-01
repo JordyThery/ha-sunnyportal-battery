@@ -165,7 +165,7 @@
         },
         "windows": {
           "name": "Windows",
-          "description": "List of {start, end, power, days}."
+          "description": "A list of windows, each with start, end, power and days."
         }
       }
     }
