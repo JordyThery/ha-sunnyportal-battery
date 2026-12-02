@@ -30,7 +30,7 @@ Sunny Portal’s time-controlled battery charging (Configuration › Energy mana
 
 “Tonight” is the next night that hasn’t ended yet: pressing at 22:00 on Monday sets Tuesday 01:00–07:00, and so does pressing at 00:30 on Tuesday. Windows you set yourself in Sunny Portal are left alone: if one overlaps tonight, the buttons don’t add anything. With fewer free windows than hours in the night, the windows get longer (two or three hours) so they still fit in Sunny Portal’s 12.
 
-The one-hour windows make it possible to end the night early from an automation, for example *Cancel tonight* once the battery reaches 90% or once the car has stopped charging. The Sunny Home Manager takes a few minutes to pick up a change.
+The one-hour windows make it possible to end the night early from an automation, for example *Cancel tonight* once the battery reaches 90% or once the car has stopped charging (see [Example automations](#example-automations)). The Sunny Home Manager takes a few minutes to pick up a change.
 
 ## Requirements
 
@@ -45,6 +45,120 @@ With HACS: **HACS › ⋮ › Custom repositories**, add `https://github.com/Jor
 By hand: copy `custom_components/sunnyportal_battery` into the `custom_components` folder of your Home Assistant configuration and restart Home Assistant.
 
 Then go to **Settings › Devices & services › Add integration › Sunny Portal Battery** and sign in with your SMA ID. If your SMA ID has several systems, choose one. The overnight start, end and default power are in the integration’s **Configure** options.
+
+## Example automations
+
+Two examples of ending the night early. Replace the entity IDs with your own: `sunny_portal_my_home` is the name of your system in Sunny Portal, and the battery level and charger entities come from other integrations (for example your inverter’s and your EV charger’s).
+
+**Stop overnight charging at a battery level.** Add a number helper *Overnight charge target* (50–100%). Once *Charge battery tonight* is set, this cancels it when the battery reaches the target, and also just before 01:00 if the battery is already there.
+
+```yaml
+alias: Overnight charge – stop at target
+mode: single
+triggers:
+  - trigger: template
+    value_template: >-
+      {{ states('sensor.inverter_battery_level') | float(0)
+         >= states('input_number.overnight_charge_target') | float(100) }}
+  - trigger: time
+    at: "00:56:00"
+conditions:
+  - condition: state
+    entity_id: sensor.sunny_portal_my_home_tonight
+    state: charge
+  - condition: time
+    after: "00:55:00"
+    before: "07:00:00"
+  - condition: template
+    value_template: >-
+      {{ states('sensor.inverter_battery_level') | float(0)
+         >= states('input_number.overnight_charge_target') | float(100) }}
+actions:
+  - action: button.press
+    target:
+      entity_id: button.sunny_portal_my_home_cancel_tonight
+```
+
+**Charge the car overnight without emptying the battery.** A script holds the battery tonight and switches the charger to a mode that charges from the grid; an automation ends the hold once the car has stopped charging (or in the morning) and puts the charger back in its previous mode. Add a toggle helper *EV charging tonight* and a text helper *EV previous charging mode*. The charging modes below are those of a Smappee charger; use your charger’s own.
+
+```yaml
+# Script: Charge EV tonight
+alias: Charge EV tonight
+mode: single
+sequence:
+  - action: input_text.set_value
+    target:
+      entity_id: input_text.ev_previous_charging_mode
+    data:
+      value: "{{ states('select.ev_charger_charging_mode') }}"
+  - if:
+      - condition: template
+        value_template: "{{ not is_state('select.ev_charger_charging_mode', 'standard') }}"
+    then:
+      - action: select.select_option
+        target:
+          entity_id: select.ev_charger_charging_mode
+        data:
+          option: standard
+  - action: button.press
+    target:
+      entity_id: button.sunny_portal_my_home_hold_battery_tonight
+  - action: input_boolean.turn_on
+    target:
+      entity_id: input_boolean.ev_charging_tonight
+```
+
+```yaml
+# Automation: EV tonight – end
+alias: EV tonight – end
+mode: single
+triggers:
+  - trigger: numeric_state
+    entity_id: sensor.ev_charger_power
+    below: 100
+    for:
+      minutes: 10
+    id: car_done
+  - trigger: time
+    at: "07:05:00"
+    id: morning
+conditions:
+  - condition: state
+    entity_id: input_boolean.ev_charging_tonight
+    state: "on"
+  - condition: or
+    conditions:
+      - condition: trigger
+        id: morning
+      - condition: time
+        after: "01:00:00"
+        before: "07:00:00"
+actions:
+  - if:
+      - condition: state
+        entity_id: sensor.sunny_portal_my_home_tonight
+        state: hold
+    then:
+      - action: button.press
+        target:
+          entity_id: button.sunny_portal_my_home_cancel_tonight
+  - if:
+      - condition: template
+        value_template: >-
+          {{ states('input_text.ev_previous_charging_mode') in ['standard', 'smart', 'solar']
+             and states('input_text.ev_previous_charging_mode') != states('select.ev_charger_charging_mode') }}
+    then:
+      - action: select.select_option
+        target:
+          entity_id: select.ev_charger_charging_mode
+        data:
+          option: "{{ states('input_text.ev_previous_charging_mode') }}"
+  - action: input_boolean.turn_off
+    target:
+      entity_id: input_boolean.ev_charging_tonight
+```
+
+The hold ends at the next full hour after the car is done, since the Sunny Home Manager finishes a window it has started.
 
 ## Changes to your system
 
