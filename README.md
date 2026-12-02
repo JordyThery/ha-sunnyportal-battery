@@ -79,10 +79,10 @@ actions:
       entity_id: button.sunny_portal_my_home_cancel_tonight
 ```
 
-**Charge the car overnight without emptying the battery.** A script holds the battery tonight and switches the charger to a mode that charges from the grid; an automation ends the hold once the car has stopped charging (or in the morning) and puts the charger back in its previous mode. Add a toggle helper *EV charging tonight* and a text helper *EV previous charging mode*. The charging modes below are those of a Smappee charger; use your charger’s own.
+**Charge the car overnight without emptying the battery.** A script holds the battery tonight and switches the charger to a mode that charges from the grid; a second script ends it and puts the charger back in its previous mode; an automation runs that second script once the car has stopped charging (or in the morning). Add a toggle helper *EV charging tonight* and a text helper *EV previous charging mode*. The charging modes below are those of a Smappee charger; use your charger’s own.
 
 ```yaml
-# Script: Charge EV tonight
+# Script: Charge EV tonight (script.charge_ev_tonight)
 alias: Charge EV tonight
 mode: single
 sequence:
@@ -104,6 +104,35 @@ sequence:
     target:
       entity_id: button.sunny_portal_my_home_hold_battery_tonight
   - action: input_boolean.turn_on
+    target:
+      entity_id: input_boolean.ev_charging_tonight
+```
+
+```yaml
+# Script: Stop EV tonight (script.stop_ev_tonight)
+alias: Stop EV tonight
+mode: single
+sequence:
+  - if:
+      - condition: state
+        entity_id: sensor.sunny_portal_my_home_tonight
+        state: hold
+    then:
+      - action: button.press
+        target:
+          entity_id: button.sunny_portal_my_home_cancel_tonight
+  - if:
+      - condition: template
+        value_template: >-
+          {{ states('input_text.ev_previous_charging_mode') in ['standard', 'smart', 'solar']
+             and states('input_text.ev_previous_charging_mode') != states('select.ev_charger_charging_mode') }}
+    then:
+      - action: select.select_option
+        target:
+          entity_id: select.ev_charger_charging_mode
+        data:
+          option: "{{ states('input_text.ev_previous_charging_mode') }}"
+  - action: input_boolean.turn_off
     target:
       entity_id: input_boolean.ev_charging_tonight
 ```
@@ -134,31 +163,75 @@ conditions:
         after: "01:00:00"
         before: "07:00:00"
 actions:
-  - if:
-      - condition: state
-        entity_id: sensor.sunny_portal_my_home_tonight
-        state: hold
-    then:
-      - action: button.press
-        target:
-          entity_id: button.sunny_portal_my_home_cancel_tonight
-  - if:
-      - condition: template
-        value_template: >-
-          {{ states('input_text.ev_previous_charging_mode') in ['standard', 'smart', 'solar']
-             and states('input_text.ev_previous_charging_mode') != states('select.ev_charger_charging_mode') }}
-    then:
-      - action: select.select_option
-        target:
-          entity_id: select.ev_charger_charging_mode
-        data:
-          option: "{{ states('input_text.ev_previous_charging_mode') }}"
-  - action: input_boolean.turn_off
-    target:
-      entity_id: input_boolean.ev_charging_tonight
+  - action: script.stop_ev_tonight
 ```
 
 The hold ends at the next full hour after the car is done, since the Sunny Home Manager finishes a window it has started.
+
+**Switches that show what’s on tonight.** Buttons and scripts have no state, so a dashboard or Apple Home can’t show whether one is on. Template switches can: each one is on when its mode is set for tonight, and switching one on first ends Charge EV tonight if that was on. You can also create them in the UI as *Template › Switch* helpers.
+
+```yaml
+template:
+  - switch:
+      - name: Charge battery tonight
+        state: "{{ is_state('sensor.sunny_portal_my_home_tonight', 'charge') }}"
+        turn_on:
+          - if:
+              - condition: state
+                entity_id: input_boolean.ev_charging_tonight
+                state: "on"
+            then:
+              - action: script.stop_ev_tonight
+          - action: button.press
+            target:
+              entity_id: button.sunny_portal_my_home_charge_battery_tonight
+        turn_off:
+          - action: button.press
+            target:
+              entity_id: button.sunny_portal_my_home_cancel_tonight
+      - name: Hold battery tonight
+        state: >-
+          {{ is_state('sensor.sunny_portal_my_home_tonight', 'hold')
+             and is_state('input_boolean.ev_charging_tonight', 'off') }}
+        turn_on:
+          - if:
+              - condition: state
+                entity_id: input_boolean.ev_charging_tonight
+                state: "on"
+            then:
+              - action: script.stop_ev_tonight
+          - action: button.press
+            target:
+              entity_id: button.sunny_portal_my_home_hold_battery_tonight
+        turn_off:
+          - action: button.press
+            target:
+              entity_id: button.sunny_portal_my_home_cancel_tonight
+      - name: Charge EV tonight
+        state: "{{ is_state('input_boolean.ev_charging_tonight', 'on') }}"
+        turn_on:
+          - action: script.charge_ev_tonight
+        turn_off:
+          - action: script.stop_ev_tonight
+```
+
+**Back to normal, whatever is set.** A *Cancel tonight* script that also ends Charge EV tonight:
+
+```yaml
+# Script: Cancel tonight (script.cancel_tonight_all)
+alias: Cancel tonight
+mode: single
+sequence:
+  - if:
+      - condition: state
+        entity_id: input_boolean.ev_charging_tonight
+        state: "on"
+    then:
+      - action: script.stop_ev_tonight
+  - action: button.press
+    target:
+      entity_id: button.sunny_portal_my_home_cancel_tonight
+```
 
 ## Changes to your system
 
