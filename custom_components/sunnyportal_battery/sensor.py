@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from homeassistant.components.sensor import SensorEntity
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
@@ -49,6 +49,8 @@ class TonightSensor(SunnyPortalEntity, SensorEntity):
     """What the one-night buttons scheduled: off, charge or hold."""
 
     _attr_icon = "mdi:weather-night"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = ["off", "charge", "hold"]
 
     def __init__(self, coordinator) -> None:
         super().__init__(coordinator, "tonight")
@@ -68,6 +70,10 @@ class TonightSensor(SunnyPortalEntity, SensorEntity):
             return {"night_start": self.coordinator.night_start, "night_end": self.coordinator.night_end}
         first, last = windows[0], windows[-1]
         return {
+            "start": first.start,
+            "end": last.end,
+            "power": first.power,
+            "day": first.days[0] if first.days else None,
             "window": ChargingWindow(first.start, last.end, first.power, first.days).describe(),
             "blocks": [w.describe() for w in windows],
             "removed_at": pending["remove_at"],

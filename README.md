@@ -24,7 +24,7 @@ Sunny Portal’s time-controlled battery charging (Configuration › Energy mana
 - **Time-controlled battery charging** (switch): turns the feature on or off in Sunny Portal and keeps the windows.
 - **Overnight charging power** (number): the power *Charge battery tonight* uses. 4000 W by default, up to the maximum your system allows.
 - **Charging windows** (sensor): how many windows are set, with each window in the attributes.
-- **Tonight** (sensor): `off`, `charge` or `hold` for the coming night.
+- **Tonight** (sensor): *Off*, *Charge* or *Hold* for the coming night (`off`, `charge`, `hold` in automations), with the start, end, power and day in the attributes.
 - **Services** for automations and scripts: `charge_tonight` (with an optional power), `hold_tonight`, `cancel_tonight`, `clear_windows`, `add_window` and `set_windows`. Times are `HH:MM` in 5-minute steps; a window can’t cross midnight, so split it in two. Up to 12 windows per week.
 - **Apple Home:** the buttons and the switch can be added to Apple Home through Home Assistant’s HomeKit Bridge.
 

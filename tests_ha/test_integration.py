@@ -67,6 +67,10 @@ async def test_hold_tonight_and_auto_cleanup(hass: HomeAssistant, portal, freeze
     state = hass.states.get(f"sensor.{PREFIX}_tonight")
     assert state.state == "hold"
     assert state.attributes["window"] == "Wed 01:00-07:00 @ 0 W"
+    assert (state.attributes["start"], state.attributes["end"], state.attributes["power"]) == ("01:00", "07:00", 0)
+    assert state.attributes["day"] == "Wednesday"
+    assert state.attributes["device_class"] == "enum"
+    assert state.attributes["options"] == ["off", "charge", "hold"]
     assert len(state.attributes["blocks"]) == 6
 
     # after 07:01 the window is removed and the original state is back

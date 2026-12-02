@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1 — 2026-12-02
+
+- **Tonight** now reads *Off*, *Charge* or *Hold*, and shows the night’s start, end, power and day as attributes for dashboards and automations.
+
 ## 0.2.0 — 2026-12-02
 
 - **Charge** and **Hold battery tonight** now set the night as one-hour windows. **Cancel tonight** during the night takes effect at the next full hour instead of at the end of the night, so an automation can end the night early, for example once the battery is full or the car has stopped charging.

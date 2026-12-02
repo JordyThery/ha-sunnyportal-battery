@@ -61,7 +61,12 @@
         "name": "Charging windows"
       },
       "tonight": {
-        "name": "Tonight"
+        "name": "Tonight",
+        "state": {
+          "off": "Off",
+          "charge": "Charge",
+          "hold": "Hold"
+        }
       }
     },
     "button": {
