@@ -7,6 +7,7 @@ from sunnyportal_battery.model import (
     WindowError,
     next_window_end,
     next_window_weekday,
+    night_blocks,
     normalize_days,
     normalize_time,
 )
@@ -125,3 +126,23 @@ def test_normalizers():
 def test_next_window(now, expected_day, expected_end):
     assert next_window_weekday(now, "07:00") == expected_day
     assert next_window_end(now, "07:00") == expected_end
+
+
+def test_night_blocks():
+    assert night_blocks("01:00", "07:00", 12) == [
+        ("01:00", "02:00"), ("02:00", "03:00"), ("03:00", "04:00"),
+        ("04:00", "05:00"), ("05:00", "06:00"), ("06:00", "07:00"),
+    ]
+    assert night_blocks("00:30", "02:15", 12) == [("00:30", "01:00"), ("01:00", "02:00"), ("02:00", "02:15")]
+    assert night_blocks("01:00", "07:00", 3) == [("01:00", "03:00"), ("03:00", "06:00"), ("06:00", "07:00")]
+    assert night_blocks("01:00", "07:00", 1) == [("01:00", "07:00")]
+    assert night_blocks("22:00", "24:00", 12) == [("22:00", "23:00"), ("23:00", "24:00")]
+    with pytest.raises(WindowError):
+        night_blocks("01:00", "07:00", 0)
+
+
+def test_overlaps():
+    night = ChargingWindow.build("01:00", "07:00", 0, ["Wednesday"])
+    assert ChargingWindow.build("03:00", "05:00", 2000, ["Wednesday"]).overlaps(night)
+    assert not ChargingWindow.build("07:00", "08:00", 2000, ["Wednesday"]).overlaps(night)
+    assert not ChargingWindow.build("03:00", "05:00", 2000, ["Thursday"]).overlaps(night)

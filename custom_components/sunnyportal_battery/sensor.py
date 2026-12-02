@@ -55,15 +55,20 @@ class TonightSensor(SunnyPortalEntity, SensorEntity):
 
     @property
     def native_value(self) -> str:
-        pending = self.coordinator.pending
-        if not pending:
+        windows = self.coordinator.pending_windows
+        if not windows:
             return "off"
-        return "hold" if ChargingWindow.from_api(pending["window"]).power == 0 else "charge"
+        return "hold" if windows[0].power == 0 else "charge"
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         pending = self.coordinator.pending
-        if not pending:
+        windows = self.coordinator.pending_windows
+        if not pending or not windows:
             return {"night_start": self.coordinator.night_start, "night_end": self.coordinator.night_end}
-        window = ChargingWindow.from_api(pending["window"])
-        return {"window": window.describe(), "removed_at": pending["remove_at"]}
+        first, last = windows[0], windows[-1]
+        return {
+            "window": ChargingWindow(first.start, last.end, first.power, first.days).describe(),
+            "blocks": [w.describe() for w in windows],
+            "removed_at": pending["remove_at"],
+        }

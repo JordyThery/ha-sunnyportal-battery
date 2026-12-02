@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0 — 2026-12-02
+
+- **Charge** and **Hold battery tonight** now set the night as one-hour windows. **Cancel tonight** during the night takes effect at the next full hour instead of at the end of the night, so an automation can end the night early, for example once the battery is full or the car has stopped charging.
+- The buttons no longer add anything if one of your own windows overlaps tonight.
+
 ## 0.1.1 — 2026-12-01
 
 - **Charge and Hold battery tonight** now remove their window again after the night, and **Cancel tonight** removes it straight away. In 0.1.0 a window set by these buttons stayed in Sunny Portal and repeated every week until it was cleared.

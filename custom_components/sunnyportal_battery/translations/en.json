@@ -87,7 +87,7 @@
   "services": {
     "charge_tonight": {
       "name": "Charge battery tonight",
-      "description": "Adds a charging window for the coming night only; it is removed again after it ends.",
+      "description": "Adds charging for the coming night only, as one-hour windows; they are removed again after the night.",
       "fields": {
         "config_entry_id": {
           "name": "Config entry",
@@ -101,7 +101,7 @@
     },
     "hold_tonight": {
       "name": "Hold battery tonight",
-      "description": "Adds a 0 W window for the coming night so the battery neither charges nor discharges.",
+      "description": "Adds 0 W windows for the coming night so the battery neither charges nor discharges.",
       "fields": {
         "config_entry_id": {
           "name": "Config entry",
@@ -111,7 +111,7 @@
     },
     "cancel_tonight": {
       "name": "Cancel tonight",
-      "description": "Removes the window added by Charge or Hold tonight.",
+      "description": "Removes the windows added by Charge or Hold tonight. A window that has started runs to its end.",
       "fields": {
         "config_entry_id": {
           "name": "Config entry",

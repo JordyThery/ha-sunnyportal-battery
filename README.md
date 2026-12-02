@@ -17,9 +17,9 @@ A Home Assistant integration for SMA systems managed by a **Sunny Home Manager 2
 
 Sunny Portal’s time-controlled battery charging (Configuration › Energy management › Battery) charges the battery at a set power during a time window: from solar first, from the grid for the rest. A window at 0 W keeps the battery from charging and from discharging. The Sunny Home Manager carries the windows out; this integration sets them.
 
-- **Charge battery tonight:** a window for the coming night (01:00–07:00 by default) at the *Overnight charging power*. It is removed again a minute after it ends, so it applies to one night only.
-- **Hold battery tonight:** the same window at 0 W. The battery keeps its charge overnight, for example while an electric car charges from the grid.
-- **Cancel tonight:** removes the window one of these buttons added, straight away.
+- **Charge battery tonight:** charging for the coming night (01:00–07:00 by default) at the *Overnight charging power*, set as one-hour windows (01:00–02:00, 02:00–03:00 and so on). They are removed again a minute after the night ends, so they apply to one night only.
+- **Hold battery tonight:** the same windows at 0 W. The battery keeps its charge overnight, for example while an electric car charges from the grid.
+- **Cancel tonight:** removes the windows one of these buttons added. The Sunny Home Manager finishes a window it has already started, so during the night normal operation resumes at the next full hour.
 - **Clear all charging windows:** removes every window and turns time-controlled charging off.
 - **Time-controlled battery charging** (switch): turns the feature on or off in Sunny Portal and keeps the windows.
 - **Overnight charging power** (number): the power *Charge battery tonight* uses. 4000 W by default, up to the maximum your system allows.
@@ -28,7 +28,9 @@ Sunny Portal’s time-controlled battery charging (Configuration › Energy mana
 - **Services** for automations and scripts: `charge_tonight` (with an optional power), `hold_tonight`, `cancel_tonight`, `clear_windows`, `add_window` and `set_windows`. Times are `HH:MM` in 5-minute steps; a window can’t cross midnight, so split it in two. Up to 12 windows per week.
 - **Apple Home:** the buttons and the switch can be added to Apple Home through Home Assistant’s HomeKit Bridge.
 
-“Tonight” is the next window that hasn’t ended yet: pressing at 22:00 on Monday sets Tuesday 01:00–07:00, and so does pressing at 00:30 on Tuesday. Windows you set yourself in Sunny Portal are left alone.
+“Tonight” is the next night that hasn’t ended yet: pressing at 22:00 on Monday sets Tuesday 01:00–07:00, and so does pressing at 00:30 on Tuesday. Windows you set yourself in Sunny Portal are left alone: if one overlaps tonight, the buttons don’t add anything. With fewer free windows than hours in the night, the windows get longer (two or three hours) so they still fit in Sunny Portal’s 12.
+
+The one-hour windows make it possible to end the night early from an automation, for example *Cancel tonight* once the battery reaches 90% or once the car has stopped charging. The Sunny Home Manager takes a few minutes to pick up a change.
 
 ## Requirements
 
@@ -58,7 +60,7 @@ This is the same web API the Sunny Portal website uses. SMA doesn’t publish it
 ## Where data is stored
 
 - Your SMA ID and password in Home Assistant’s configuration entry, like any other integration’s sign-in.
-- The overnight charging power and the window *Charge* or *Hold battery tonight* added, in Home Assistant’s `.storage`, so the window is still removed on time after a restart.
+- The overnight charging power and the windows *Charge* or *Hold battery tonight* added, in Home Assistant’s `.storage`, so they are still removed on time after a restart.
 
 ## Development
 

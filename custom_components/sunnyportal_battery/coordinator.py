@@ -25,6 +25,7 @@ from .const import (
     DEFAULT_NIGHT_START,
     DEFAULT_SCAN_INTERVAL_MIN,
     DOMAIN,
+    MAX_TIMEFRAMES,
     STORAGE_VERSION,
 )
 from .model import (
@@ -32,6 +33,7 @@ from .model import (
     ChargingWindow,
     WindowError,
     next_window_end,
+    night_blocks,
     next_window_weekday,
 )
 
@@ -78,8 +80,17 @@ class SunnyPortalCoordinator(DataUpdateCoordinator[BatteryConfig]):
 
     @property
     def pending(self) -> dict[str, Any] | None:
-        """The one-night window this integration added and will remove, if any."""
+        """The one-night windows this integration added and will remove, if any."""
         return self._stored.get("pending")
+
+    @property
+    def pending_windows(self) -> list[ChargingWindow]:
+        """Tonight's windows (one-hour blocks); also reads the single window stored by 0.1.x."""
+        pending = self.pending
+        if not pending:
+            return []
+        raw = pending.get("windows") or ([pending["window"]] if pending.get("window") else [])
+        return [ChargingWindow.from_api(w) for w in raw]
 
     # ---------- lifecycle ----------
 
@@ -136,37 +147,51 @@ class SunnyPortalCoordinator(DataUpdateCoordinator[BatteryConfig]):
     # ---------- one-night windows ----------
 
     async def async_tonight(self, power: int | None) -> None:
-        """Add a window for the coming night only; it is removed again after it ends."""
+        """Add windows for the coming night only; they are removed again after the night.
+
+        The night is split into one-hour blocks: the Home Manager finishes a block it has
+        started but drops blocks that haven't started, so Cancel tonight takes effect at the
+        next full hour instead of at the end of the night.
+        """
         if self.pending:
             await self.async_cancel_tonight()
         now = dt_util.now()
         day = next_window_weekday(now, self.night_end)
+        current = await self.client.get_battery_config(self.plant_id)
+        max_power = current.max_charging_power
         try:
-            max_power = self.data.max_charging_power if self.data else None
-            window = ChargingWindow.build(self.night_start, self.night_end, power, [day], max_power)
+            night = ChargingWindow.build(self.night_start, self.night_end, power, [day], max_power)
+            blocks = night_blocks(night.start, night.end, MAX_TIMEFRAMES - len(current.windows))
         except WindowError as err:
             raise HomeAssistantError(str(err)) from err
-        current = await self.client.get_battery_config(self.plant_id)
-        if any(w.same_slot(window) for w in current.windows):
+        if any(w.overlaps(night) for w in current.windows):
             raise HomeAssistantError(
-                f"A window {window.start}-{window.end} on {day} already exists in Sunny Portal; "
+                f"Sunny Portal already has a window between {night.start} and {night.end} on {day}; "
                 "it was not created by this button, so it is left alone"
             )
+        windows = [ChargingWindow(start, end, night.power, [day]) for start, end in blocks]
         was_active = current.is_active
-        await self._write(active=True, windows=current.windows + [window])
+        await self._write(active=True, windows=current.windows + windows)
         remove_at = next_window_end(now, self.night_end) + timedelta(minutes=1)
         await self._set_pending(
-            {"window": window.to_api(), "remove_at": remove_at.isoformat(), "was_active": was_active}
+            {
+                "windows": [w.to_api() for w in windows],
+                "remove_at": remove_at.isoformat(),
+                "was_active": was_active,
+            }
         )
         self._schedule_cleanup(remove_at)
 
     async def async_cancel_tonight(self) -> None:
+        """Remove tonight's windows. A block that is already running still runs to its end."""
         pending = self.pending
         if not pending:
             return
-        target = ChargingWindow.from_api(pending["window"])
+        ours = self.pending_windows
         current = await self.client.get_battery_config(self.plant_id)
-        remaining = [w for w in current.windows if not (w.same_slot(target) and w.power == target.power)]
+        remaining = [
+            w for w in current.windows if not any(w.same_slot(t) and w.power == t.power for t in ours)
+        ]
         active = bool(pending.get("was_active")) and bool(remaining)
         await self._write(active=active, windows=remaining)
         await self._set_pending(None)

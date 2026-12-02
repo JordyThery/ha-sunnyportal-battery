@@ -122,6 +122,15 @@ class ChargingWindow:
     def same_slot(self, other: ChargingWindow) -> bool:
         return (self.start, self.end, self.days) == (other.start, other.end, other.days)
 
+    def overlaps(self, other: ChargingWindow) -> bool:
+        """True if both windows share a weekday and their times overlap."""
+        if not set(self.days) & set(other.days):
+            return False
+        try:
+            return _minutes(self.start) < _minutes(other.end) and _minutes(other.start) < _minutes(self.end)
+        except WindowError:
+            return False
+
 
 @dataclass
 class BatteryConfig:
@@ -170,6 +179,37 @@ class BatteryConfig:
             },
             "forecastBasedBatteryCharging": forecast,
         }
+
+
+def _minutes(value: str) -> int:
+    hours, minutes = (int(x) for x in normalize_time(value).split(":"))
+    return hours * 60 + minutes
+
+
+def _clock(minutes: int) -> str:
+    return f"{minutes // 60:02d}:{minutes % 60:02d}"
+
+
+def night_blocks(start: str, end: str, max_blocks: int) -> list[tuple[str, str]]:
+    """Split start-end into back-to-back blocks on whole hours, at most `max_blocks` of them.
+
+    The Sunny Home Manager finishes a window it has started even if the window is removed,
+    but drops windows that haven't started yet. Short blocks let a cancel take effect at the
+    next block instead of at the end of the night. With too few free slots the blocks get
+    longer (2 hours, 3 hours, ...) until they fit.
+    For 01:00-07:00: 01:00-02:00, 02:00-03:00, ... 06:00-07:00.
+    """
+    first, last = _minutes(start), _minutes(end)
+    if last <= first:
+        raise WindowError("A window cannot cross midnight; split it in two")
+    if max_blocks < 1:
+        raise WindowError(f"Sunny Portal allows at most {MAX_TIMEFRAMES} windows and they are all in use")
+    for step in range(60, 24 * 60 + 60, 60):
+        cuts = [m for m in range(step, 24 * 60, step) if first < m < last]
+        edges = [first, *cuts, last]
+        if len(edges) - 1 <= max_blocks:
+            return [(_clock(a), _clock(b)) for a, b in zip(edges, edges[1:])]
+    return [(_clock(first), _clock(last))]
 
 
 def _end_on(day: datetime, end: str) -> datetime:
