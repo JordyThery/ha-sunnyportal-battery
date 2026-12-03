@@ -1,5 +1,6 @@
 import copy
 from datetime import datetime
+from unittest.mock import patch
 
 import pytest
 from homeassistant import config_entries
@@ -230,3 +231,18 @@ async def test_cancel_when_windows_already_gone(hass: HomeAssistant, portal, fre
     await _press(hass, "cancel_tonight")
     assert len(portal.puts) == puts
     assert hass.states.get(f"sensor.{PREFIX}_tonight").state == "off"
+
+
+async def test_failed_read_is_retried_once(hass: HomeAssistant, portal, freezer):
+    _tuesday_evening(freezer)
+    await _setup(hass)
+    with patch("custom_components.sunnyportal_battery.coordinator._READ_RETRY_DELAY", 0):
+        portal.get_errors = 1
+        await _press(hass, "hold_battery_tonight")
+        assert hass.states.get(f"sensor.{PREFIX}_tonight").state == "hold"
+        portal.get_errors = 2
+        with pytest.raises(HomeAssistantError, match="Sunny Portal"):
+            await _press(hass, "cancel_tonight")
+        assert hass.states.get(f"sensor.{PREFIX}_tonight").state == "hold"
+        await _press(hass, "cancel_tonight")
+        assert hass.states.get(f"sensor.{PREFIX}_tonight").state == "off"

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.3 — 2026-12-03
+
+- When Sunny Portal fails to answer a read, the buttons and switches try once more before giving up, and show a clear Sunny Portal error instead of an unexpected error.
+
 ## 0.2.2 — 2026-12-03
 
 - More reliable when Sunny Portal is slow or reports an error: a change that Sunny Portal saved despite the error now counts as done, requests give up after a minute instead of waiting several, and **Cancel tonight** no longer needs Sunny Portal when the windows are already gone.

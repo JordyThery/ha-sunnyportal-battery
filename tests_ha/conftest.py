@@ -28,6 +28,7 @@ class FakePortal:
         self.puts = []
         self.password = "secret"
         self.put_error = None  # None, "saved" (saves, then 504) or "lost" (504, nothing saved)
+        self.get_errors = 0  # the next this-many reads fail with HTTP 500
 
     def install(self):
         portal = self
@@ -48,6 +49,9 @@ class FakePortal:
                 return [{"id": "40000001", "name": "Example Home"}]
 
             async def get_battery_config(self, plant_id):
+                if portal.get_errors:
+                    portal.get_errors -= 1
+                    raise SunnyPortalError("GET energymanagement failed with HTTP 500: Internal Server Error")
                 return BatteryConfig(copy.deepcopy(portal.config))
 
             async def set_battery_windows(self, plant_id, *, active, windows, current=None):

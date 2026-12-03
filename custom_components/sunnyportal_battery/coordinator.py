@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import datetime, timedelta
 from typing import Any
@@ -38,6 +39,7 @@ from .model import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+_READ_RETRY_DELAY = 3  # seconds
 
 
 class SunnyPortalCoordinator(DataUpdateCoordinator[BatteryConfig]):
@@ -116,9 +118,21 @@ class SunnyPortalCoordinator(DataUpdateCoordinator[BatteryConfig]):
 
     # ---------- writes ----------
 
+    async def _read(self) -> BatteryConfig:
+        """Read the configuration for a change; Sunny Portal sometimes fails once (HTTP 500), so try twice."""
+        for attempt in (1, 2):
+            try:
+                return await self.client.get_battery_config(self.plant_id)
+            except SunnyPortalError as err:
+                if attempt == 2:
+                    raise HomeAssistantError(f"Sunny Portal: {err}") from err
+                _LOGGER.debug("Reading Sunny Portal failed, trying again: %s", err)
+                await asyncio.sleep(_READ_RETRY_DELAY)
+        raise AssertionError("unreachable")
+
     async def _write(self, *, active: bool, windows: list[ChargingWindow]) -> None:
+        current = await self._read()
         try:
-            current = await self.client.get_battery_config(self.plant_id)
             new = await self.client.set_battery_windows(self.plant_id, active=active, windows=windows, current=current)
         except WindowError as err:
             raise HomeAssistantError(str(err)) from err
@@ -145,12 +159,12 @@ class SunnyPortalCoordinator(DataUpdateCoordinator[BatteryConfig]):
         await self._write(active=active and bool(windows), windows=windows)
 
     async def async_add_window(self, window: ChargingWindow) -> None:
-        current = await self.client.get_battery_config(self.plant_id)
+        current = await self._read()
         windows = [w for w in current.windows if not w.same_slot(window)] + [window]
         await self._write(active=True, windows=windows)
 
     async def async_set_active(self, active: bool) -> None:
-        current = await self.client.get_battery_config(self.plant_id)
+        current = await self._read()
         if active and not current.windows:
             raise HomeAssistantError("No charging windows are set; add one first")
         await self._write(active=active, windows=current.windows)
@@ -172,7 +186,7 @@ class SunnyPortalCoordinator(DataUpdateCoordinator[BatteryConfig]):
             await self.async_cancel_tonight()
         now = dt_util.now()
         day = next_window_weekday(now, self.night_end)
-        current = await self.client.get_battery_config(self.plant_id)
+        current = await self._read()
         max_power = current.max_charging_power
         try:
             night = ChargingWindow.build(self.night_start, self.night_end, power, [day], max_power)
@@ -203,7 +217,7 @@ class SunnyPortalCoordinator(DataUpdateCoordinator[BatteryConfig]):
         if not pending:
             return
         ours = self.pending_windows
-        current = await self.client.get_battery_config(self.plant_id)
+        current = await self._read()
         remaining = [
             w for w in current.windows if not any(w.same_slot(t) and w.power == t.power for t in ours)
         ]

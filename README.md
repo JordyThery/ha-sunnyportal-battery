@@ -79,7 +79,7 @@ actions:
       entity_id: button.sunny_portal_my_home_cancel_tonight
 ```
 
-**Charge the car overnight without emptying the battery.** A script holds the battery tonight and switches the charger to a mode that charges from the grid; a second script ends it and puts the charger back in its previous mode; an automation runs that second script once the car has stopped charging (or in the morning). Add a toggle helper *EV charging tonight* and a text helper *EV previous charging mode*. The charging modes below are those of a Smappee charger; use your charger’s own.
+**Charge the car overnight without emptying the battery.** A script holds the battery tonight and then switches the charger to a mode that charges from the grid; a second script ends it and puts the charger back in its previous mode; an automation runs that second script once the car has stopped charging (or in the morning). Add a toggle helper *EV charging tonight* and a text helper *EV previous charging mode*. The charging modes below are those of a Smappee charger; use your charger’s own.
 
 ```yaml
 # Script: Charge EV tonight (script.charge_ev_tonight)
@@ -91,6 +91,10 @@ sequence:
       entity_id: input_text.ev_previous_charging_mode
     data:
       value: "{{ states('select.ev_charger_charging_mode') }}"
+  # Hold first: if Sunny Portal fails, the script stops before the charger is changed.
+  - action: button.press
+    target:
+      entity_id: button.sunny_portal_my_home_hold_battery_tonight
   - if:
       - condition: template
         value_template: "{{ not is_state('select.ev_charger_charging_mode', 'standard') }}"
@@ -100,9 +104,6 @@ sequence:
           entity_id: select.ev_charger_charging_mode
         data:
           option: standard
-  - action: button.press
-    target:
-      entity_id: button.sunny_portal_my_home_hold_battery_tonight
   - action: input_boolean.turn_on
     target:
       entity_id: input_boolean.ev_charging_tonight
