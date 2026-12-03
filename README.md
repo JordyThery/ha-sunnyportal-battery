@@ -119,6 +119,7 @@ sequence:
         state: hold
     then:
       - action: button.press
+        continue_on_error: true  # still restore the charger if Sunny Portal doesn't answer
         target:
           entity_id: button.sunny_portal_my_home_cancel_tonight
   - if:
@@ -228,6 +229,7 @@ sequence:
         state: "on"
     then:
       - action: script.stop_ev_tonight
+        continue_on_error: true
   - action: button.press
     target:
       entity_id: button.sunny_portal_my_home_cancel_tonight

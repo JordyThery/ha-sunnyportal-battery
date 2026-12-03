@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.2 — 2026-12-03
+
+- More reliable when Sunny Portal is slow or reports an error: a change that Sunny Portal saved despite the error now counts as done, requests give up after a minute instead of waiting several, and **Cancel tonight** no longer needs Sunny Portal when the windows are already gone.
+
 ## 0.2.1 — 2026-12-02
 
 - **Tonight** now reads *Off*, *Charge* or *Hold*, and shows the night’s start, end, power and day as attributes for dashboards and automations.

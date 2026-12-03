@@ -3,10 +3,11 @@
 import asyncio
 import copy
 
+import aiohttp
 import pytest
 import sunnyportal_battery.api as api
 from aiohttp import web
-from sunnyportal_battery.api import SunnyPortalAuthError, SunnyPortalClient
+from sunnyportal_battery.api import SunnyPortalAuthError, SunnyPortalClient, SunnyPortalError
 from sunnyportal_battery.model import ChargingWindow
 from test_model import REAL_CONFIG
 
@@ -51,6 +52,10 @@ def make_app(state):
     async def put_battery(request):
         if not authorized(request):
             return web.Response(status=401)
+        if state.get("put_delay"):
+            await asyncio.sleep(state["put_delay"])
+        if state.get("put_status"):
+            return web.json_response({"message": "Gateway Timeout", "code": "504"}, status=state["put_status"])
         body = await request.json()
         state.setdefault("puts", []).append(body)
         cfg = state["config"]
@@ -141,6 +146,31 @@ def test_bad_password(server):
         try:
             with pytest.raises(SunnyPortalAuthError):
                 await client.login()
+        finally:
+            await client.close()
+
+    loop.run_until_complete(run())
+
+
+def test_gateway_timeout_and_slow_portal(server):
+    loop, state = server
+
+    async def run():
+        client = SunnyPortalClient("owner@example.com", "secret")
+        window = ChargingWindow.build("01:00", "07:00", 0, ["Thursday"], 15000)
+        try:
+            state["put_status"] = 504
+            with pytest.raises(SunnyPortalError, match="504"):
+                await client.set_battery_windows("40000001", active=True, windows=[window])
+            state["put_status"] = None
+            state["put_delay"] = 1
+            old = api._REQUEST_TIMEOUT
+            api._REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=0.2)
+            try:
+                with pytest.raises(SunnyPortalError, match="TimeoutError"):
+                    await client.set_battery_windows("40000001", active=True, windows=[window])
+            finally:
+                api._REQUEST_TIMEOUT = old
         finally:
             await client.close()
 

@@ -31,6 +31,10 @@ _BROWSER_HEADERS = {
     ),
     "Accept-Language": "en-US,en;q=0.9",
 }
+# Sunny Portal sometimes takes minutes before answering 504; don't wait that long.
+_REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=60)
+_RETRY = object()
+
 _API_HEADERS = {
     "Accept": "application/json, text/plain, */*",
     "Origin": PORTAL_ORIGIN,
@@ -169,24 +173,37 @@ class SunnyPortalClient:
             headers = {**_API_HEADERS, "Authorization": f"Bearer {self._access_token}"}
             if json_body is not None:
                 headers["Content-Type"] = "application/json"
-            async with session.request(method, f"{API_BASE}{path}", json=json_body, headers=headers) as resp:
-                if resp.status == 401 and attempt == 1:
-                    async with self._lock:
-                        await self._refresh()
-                    continue
-                if resp.status >= 400:
-                    text = (await resp.text())[:300]
-                    raise SunnyPortalError(f"{method} {path} failed with HTTP {resp.status}: {text}")
-                if resp.status == 204:
-                    return None
-                text = await resp.text()
-                if not text:
-                    return None
-                try:
-                    return await resp.json(content_type=None)
-                except (aiohttp.ContentTypeError, ValueError):
-                    return text
+            try:
+                return_value = await self._send(session, method, path, json_body, headers, attempt)
+            except (aiohttp.ClientError, asyncio.TimeoutError) as err:
+                raise SunnyPortalError(f"{method} {path} failed: {type(err).__name__} {err}".strip()) from err
+            if return_value is _RETRY:
+                continue
+            return return_value
         raise SunnyPortalAuthError("Access denied after refreshing the token")
+
+    async def _send(
+        self, session: aiohttp.ClientSession, method: str, path: str, json_body: Any, headers: dict, attempt: int
+    ) -> Any:
+        async with session.request(
+            method, f"{API_BASE}{path}", json=json_body, headers=headers, timeout=_REQUEST_TIMEOUT
+        ) as resp:
+            if resp.status == 401 and attempt == 1:
+                async with self._lock:
+                    await self._refresh()
+                return _RETRY
+            if resp.status >= 400:
+                text = (await resp.text())[:300]
+                raise SunnyPortalError(f"{method} {path} failed with HTTP {resp.status}: {text}")
+            if resp.status == 204:
+                return None
+            text = await resp.text()
+            if not text:
+                return None
+            try:
+                return await resp.json(content_type=None)
+            except (aiohttp.ContentTypeError, ValueError):
+                return text
 
     async def get_plants(self) -> list[dict[str, str]]:
         """Return [{'id': ..., 'name': ...}] for the plants of this account."""

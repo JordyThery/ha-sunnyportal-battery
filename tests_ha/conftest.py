@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import pytest
 
-from custom_components.sunnyportal_battery.api import SunnyPortalAuthError
+from custom_components.sunnyportal_battery.api import SunnyPortalAuthError, SunnyPortalError
 from custom_components.sunnyportal_battery.model import BatteryConfig
 
 pytest_plugins = "pytest_homeassistant_custom_component"
@@ -27,6 +27,7 @@ class FakePortal:
         self.config = copy.deepcopy(REAL_CONFIG)
         self.puts = []
         self.password = "secret"
+        self.put_error = None  # None, "saved" (saves, then 504) or "lost" (504, nothing saved)
 
     def install(self):
         portal = self
@@ -53,6 +54,8 @@ class FakePortal:
                 current = current or BatteryConfig(copy.deepcopy(portal.config))
                 body = current.put_body(active=active, windows=windows)
                 portal.puts.append(body)
+                if portal.put_error == "lost":
+                    raise SunnyPortalError("PUT batteryConfig failed with HTTP 504: Gateway Timeout")
                 stored = copy.deepcopy(body["timeframeBasedBatteryCharging"])
                 for tf in stored["timeframes"]:  # the real portal returns HH:MM:SS on read
                     tf["timestampStartLocal"] += ":00"
@@ -61,6 +64,8 @@ class FakePortal:
                     **stored,
                     "maxChargingPower": portal.config["timeframeBasedBatteryCharging"]["maxChargingPower"],
                 }
+                if portal.put_error == "saved":
+                    raise SunnyPortalError("PUT batteryConfig failed with HTTP 504: Gateway Timeout")
                 return BatteryConfig(copy.deepcopy(portal.config))
 
         return [

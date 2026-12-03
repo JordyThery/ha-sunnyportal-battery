@@ -1,3 +1,4 @@
+import copy
 from datetime import datetime
 
 import pytest
@@ -185,3 +186,47 @@ async def test_longer_blocks_when_slots_are_short(hass: HomeAssistant, portal, f
     # three free slots: three-hour steps instead of six one-hour blocks
     assert ours == [("01:00:00", "03:00:00"), ("03:00:00", "06:00:00"), ("06:00:00", "07:00:00")]
     assert len(tf) == 12
+
+
+def _tuesday_evening(freezer):
+    freezer.move_to(dt_util.as_utc(datetime(2026, 12, 1, 22, 0, tzinfo=dt_util.get_default_time_zone())))
+
+
+async def _press(hass, button):
+    await hass.services.async_call("button", "press", {"entity_id": f"button.{PREFIX}_{button}"}, blocking=True)
+
+
+async def test_error_after_saving_counts_as_saved(hass: HomeAssistant, portal, freezer):
+    """Sunny Portal sometimes saves the change but still answers 504."""
+    _tuesday_evening(freezer)
+    await _setup(hass)
+    portal.put_error = "saved"
+    await _press(hass, "hold_battery_tonight")
+    assert len(portal.config["timeframeBasedBatteryCharging"]["timeframes"]) == 6
+    assert hass.states.get(f"sensor.{PREFIX}_tonight").state == "hold"
+    await _press(hass, "cancel_tonight")
+    assert portal.config["timeframeBasedBatteryCharging"]["timeframes"] == []
+    assert hass.states.get(f"sensor.{PREFIX}_tonight").state == "off"
+
+
+async def test_error_without_saving_is_reported(hass: HomeAssistant, portal, freezer):
+    _tuesday_evening(freezer)
+    await _setup(hass)
+    portal.put_error = "lost"
+    with pytest.raises(HomeAssistantError):
+        await _press(hass, "hold_battery_tonight")
+    assert portal.config["timeframeBasedBatteryCharging"]["timeframes"] == []
+    assert hass.states.get(f"sensor.{PREFIX}_tonight").state == "off"
+
+
+async def test_cancel_when_windows_already_gone(hass: HomeAssistant, portal, freezer):
+    """If the windows are no longer in Sunny Portal, cancel just forgets them, without writing."""
+    _tuesday_evening(freezer)
+    await _setup(hass)
+    await _press(hass, "hold_battery_tonight")
+    portal.config["timeframeBasedBatteryCharging"] = {**copy.deepcopy(REAL_CONFIG["timeframeBasedBatteryCharging"])}
+    puts = len(portal.puts)
+    portal.put_error = "lost"  # writing would fail; it must not be needed
+    await _press(hass, "cancel_tonight")
+    assert len(portal.puts) == puts
+    assert hass.states.get(f"sensor.{PREFIX}_tonight").state == "off"

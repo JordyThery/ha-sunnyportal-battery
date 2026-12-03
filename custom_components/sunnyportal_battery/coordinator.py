@@ -123,8 +123,23 @@ class SunnyPortalCoordinator(DataUpdateCoordinator[BatteryConfig]):
         except WindowError as err:
             raise HomeAssistantError(str(err)) from err
         except SunnyPortalError as err:
-            raise HomeAssistantError(f"Sunny Portal: {err}") from err
+            # Sunny Portal sometimes saves the change but still answers with an error
+            # (504 Gateway Timeout). Read it back before reporting a failure.
+            new = await self._read_if_written(active, windows)
+            if new is None:
+                raise HomeAssistantError(f"Sunny Portal: {err}") from err
+            _LOGGER.info("Sunny Portal answered with an error, but the change was saved: %s", err)
         self.async_set_updated_data(new)
+
+    async def _read_if_written(self, active: bool, windows: list[ChargingWindow]) -> BatteryConfig | None:
+        """The configuration as read now, if it already matches what we tried to write."""
+        try:
+            now = await self.client.get_battery_config(self.plant_id)
+        except SunnyPortalError:
+            return None
+        wanted = sorted((w.start, w.end, w.power, tuple(w.days)) for w in windows)
+        stored = sorted((w.start, w.end, w.power, tuple(w.days)) for w in now.windows)
+        return now if now.is_active == active and stored == wanted else None
 
     async def async_set_windows(self, windows: list[ChargingWindow], active: bool = True) -> None:
         await self._write(active=active and bool(windows), windows=windows)
@@ -193,7 +208,10 @@ class SunnyPortalCoordinator(DataUpdateCoordinator[BatteryConfig]):
             w for w in current.windows if not any(w.same_slot(t) and w.power == t.power for t in ours)
         ]
         active = bool(pending.get("was_active")) and bool(remaining)
-        await self._write(active=active, windows=remaining)
+        if len(remaining) < len(current.windows) or current.is_active != active:
+            await self._write(active=active, windows=remaining)
+        else:
+            self.async_set_updated_data(current)  # already gone from Sunny Portal: nothing to write
         await self._set_pending(None)
 
     async def _set_pending(self, value: dict[str, Any] | None) -> None:
