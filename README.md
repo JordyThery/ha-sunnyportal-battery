@@ -50,7 +50,7 @@ Then go to **Settings › Devices & services › Add integration › Sunny Porta
 
 Two examples of ending the night early. Replace the entity IDs with your own: `sunny_portal_my_home` is the name of your system in Sunny Portal, and the battery level and charger entities come from other integrations (for example your inverter’s and your EV charger’s).
 
-**Stop overnight charging at a battery level.** Add a number helper *Overnight charge target* (50–100%). Once *Charge battery tonight* is set, this cancels it when the battery reaches the target, and also just before 01:00 if the battery is already there.
+**Stop overnight charging at a battery level.** Add a number helper *Overnight charge target* (50–100%). Once *Charge battery tonight* is set, this cancels it when the battery reaches the target, and also just before 01:00 or after a restart if the battery is already there.
 
 ```yaml
 alias: Overnight charge – stop at target
@@ -62,6 +62,8 @@ triggers:
          >= states('input_number.overnight_charge_target') | float(100) }}
   - trigger: time
     at: "00:56:00"
+  - trigger: homeassistant  # also check after a restart
+    event: start
 conditions:
   - condition: state
     entity_id: sensor.sunny_portal_my_home_tonight
