@@ -19,12 +19,10 @@ from homeassistant.helpers import selector
 from .api import SunnyPortalAuthError, SunnyPortalClient, SunnyPortalError
 from .const import (
     CONF_NIGHT_END,
-    CONF_NIGHT_POWER,
     CONF_NIGHT_START,
     CONF_PLANT_ID,
     CONF_PLANT_NAME,
     DEFAULT_NIGHT_END,
-    DEFAULT_NIGHT_POWER,
     DEFAULT_NIGHT_START,
     DOMAIN,
 )
@@ -109,14 +107,17 @@ class SunnyPortalConfigFlow(ConfigFlow, domain=DOMAIN):
         entry = self._get_reauth_entry()
         if user_input is not None:
             try:
-                client, _ = await _login(user_input[CONF_USERNAME], user_input[CONF_PASSWORD])
+                client, plants = await _login(user_input[CONF_USERNAME], user_input[CONF_PASSWORD])
                 await client.close()
             except SunnyPortalAuthError:
                 errors["base"] = "invalid_auth"
             except (SunnyPortalError, OSError):
                 errors["base"] = "cannot_connect"
             else:
-                return self.async_update_reload_and_abort(entry, data_updates=user_input)
+                if entry.data[CONF_PLANT_ID] not in {p["id"] for p in plants}:
+                    errors["base"] = "wrong_account"  # this SMA ID doesn't have the system the entry is for
+                else:
+                    return self.async_update_reload_and_abort(entry, data_updates=user_input)
         schema = self.add_suggested_values_to_schema(LOGIN_SCHEMA, {CONF_USERNAME: entry.data.get(CONF_USERNAME)})
         return self.async_show_form(step_id="reauth_confirm", data_schema=schema, errors=errors)
 
@@ -138,15 +139,15 @@ class SunnyPortalOptionsFlow(OptionsFlow):
             except WindowError:
                 errors["base"] = "invalid_window"
             else:
-                return self.async_create_entry(data={**user_input, CONF_NIGHT_START: start, CONF_NIGHT_END: end})
+                # the charging power is set with the Overnight charging power number; an older value stays as its default
+                return self.async_create_entry(
+                    data={**self.config_entry.options, CONF_NIGHT_START: start, CONF_NIGHT_END: end}
+                )
         opts = self.config_entry.options
         schema = vol.Schema(
             {
                 vol.Required(CONF_NIGHT_START, default=opts.get(CONF_NIGHT_START, DEFAULT_NIGHT_START)): str,
                 vol.Required(CONF_NIGHT_END, default=opts.get(CONF_NIGHT_END, DEFAULT_NIGHT_END)): str,
-                vol.Required(CONF_NIGHT_POWER, default=opts.get(CONF_NIGHT_POWER, DEFAULT_NIGHT_POWER)): vol.All(
-                    vol.Coerce(int), vol.Range(min=0, max=50000)
-                ),
             }
         )
         return self.async_show_form(step_id="init", data_schema=schema, errors=errors)

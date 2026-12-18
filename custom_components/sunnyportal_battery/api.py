@@ -41,6 +41,12 @@ _API_HEADERS = {
     "Referer": f"{PORTAL_ORIGIN}/",
 }
 _FORM_ACTION_RE = re.compile(r'<form[^>]*\saction=["\']([^"\']+)["\']', re.IGNORECASE)
+_PLANT_RE = re.compile(r"/plants/[^/]+")
+
+
+def _safe_path(path: str) -> str:
+    """The API path without the plant ID, for errors and logs that people paste into issues."""
+    return _PLANT_RE.sub("/plants/<plant>", path)
 
 
 class SunnyPortalError(Exception):
@@ -89,6 +95,8 @@ class SunnyPortalClient:
 
     async def login(self) -> None:
         session = await self._get_session()
+        # Start without SMA ID's cookies: with a session still signed in, SMA ID would skip the login form.
+        session.cookie_jar.clear()
         verifier, challenge = _pkce()
         params = {
             "response_type": "code",
@@ -100,7 +108,7 @@ class SunnyPortalClient:
             "code_challenge": challenge,
             "code_challenge_method": "S256",
         }
-        async with session.get(AUTH_URL, params=params) as resp:
+        async with session.get(AUTH_URL, params=params, timeout=_REQUEST_TIMEOUT) as resp:
             if resp.status != 200:
                 raise SunnyPortalError(f"SMA ID login page returned HTTP {resp.status}")
             html = await resp.text()
@@ -114,10 +122,15 @@ class SunnyPortalClient:
             data={"username": self._username, "password": self._password, "credentialId": ""},
             headers={"Content-Type": "application/x-www-form-urlencoded"},
             allow_redirects=False,
+            timeout=_REQUEST_TIMEOUT,
         ) as resp:
             location = resp.headers.get("Location")
-            if resp.status not in (302, 303) or not location:
+            if resp.status == 200:
+                # the form is shown again: the username or password was rejected
                 raise SunnyPortalAuthError("SMA ID rejected the username or password")
+            if resp.status not in (302, 303) or not location:
+                # an outage, rate limit or other page is not a wrong password
+                raise SunnyPortalError(f"SMA ID sign-in returned HTTP {resp.status}")
         code = parse_qs(urlparse(location).query).get("code", [None])[0]
         if not code:
             raise SunnyPortalAuthError("SMA ID did not return an authorization code")
@@ -149,10 +162,15 @@ class SunnyPortalClient:
             TOKEN_URL,
             data=data,
             headers={"Origin": PORTAL_ORIGIN, "Referer": f"{PORTAL_ORIGIN}/"},
+            timeout=_REQUEST_TIMEOUT,
         ) as resp:
+            if resp.status in (400, 401):
+                raise SunnyPortalAuthError(f"Token request was refused with HTTP {resp.status}")
             if resp.status != 200:
-                raise SunnyPortalAuthError(f"Token request failed with HTTP {resp.status}")
+                raise SunnyPortalError(f"Token request failed with HTTP {resp.status}")
             payload = await resp.json(content_type=None)
+        if not isinstance(payload, dict) or not payload.get("access_token"):
+            raise SunnyPortalError("Token answer without an access token")
         self._access_token = payload["access_token"]
         self._refresh_token = payload.get("refresh_token", self._refresh_token)
         self._expires_at = time.monotonic() + int(payload.get("expires_in", 300)) - 30
@@ -167,7 +185,14 @@ class SunnyPortalClient:
     # ---------- API ----------
 
     async def _request(self, method: str, path: str, json_body: Any = None) -> Any:
-        await self._ensure_token()
+        # A network error while signing in or refreshing the token is a Sunny Portal error like any other,
+        # so callers retry it instead of failing with an unexpected error.
+        try:
+            await self._ensure_token()
+        except SunnyPortalError:
+            raise
+        except (TimeoutError, aiohttp.ClientError, KeyError, ValueError) as err:
+            raise SunnyPortalError(f"Signing in to SMA ID failed: {type(err).__name__} {err}".strip()) from err
         session = await self._get_session()
         for attempt in (1, 2):
             headers = {**_API_HEADERS, "Authorization": f"Bearer {self._access_token}"}
@@ -175,12 +200,12 @@ class SunnyPortalClient:
                 headers["Content-Type"] = "application/json"
             try:
                 return_value = await self._send(session, method, path, json_body, headers, attempt)
-            except (aiohttp.ClientError, asyncio.TimeoutError) as err:
-                raise SunnyPortalError(f"{method} {path} failed: {type(err).__name__} {err}".strip()) from err
+            except (TimeoutError, aiohttp.ClientError) as err:
+                raise SunnyPortalError(f"{method} {_safe_path(path)} failed: {type(err).__name__} {err}".strip()) from err
             if return_value is _RETRY:
                 continue
             return return_value
-        raise SunnyPortalAuthError("Access denied after refreshing the token")
+        raise AssertionError("unreachable")
 
     async def _send(
         self, session: aiohttp.ClientSession, method: str, path: str, json_body: Any, headers: dict, attempt: int
@@ -192,9 +217,11 @@ class SunnyPortalClient:
                 async with self._lock:
                     await self._refresh()
                 return _RETRY
+            if resp.status == 401:
+                raise SunnyPortalAuthError("Access denied after refreshing the token")
             if resp.status >= 400:
                 text = (await resp.text())[:300]
-                raise SunnyPortalError(f"{method} {path} failed with HTTP {resp.status}: {text}")
+                raise SunnyPortalError(f"{method} {_safe_path(path)} failed with HTTP {resp.status}: {text}")
             if resp.status == 204:
                 return None
             text = await resp.text()

@@ -1,11 +1,15 @@
 """Home Assistant tests with an in-memory fake of Sunny Portal."""
 
+import asyncio
 import copy
 from unittest.mock import patch
 
 import pytest
 
-from custom_components.sunnyportal_battery.api import SunnyPortalAuthError, SunnyPortalError
+from custom_components.sunnyportal_battery.api import (
+    SunnyPortalAuthError,
+    SunnyPortalError,
+)
 from custom_components.sunnyportal_battery.model import BatteryConfig
 
 pytest_plugins = "pytest_homeassistant_custom_component"
@@ -29,6 +33,8 @@ class FakePortal:
         self.password = "secret"
         self.put_error = None  # None, "saved" (saves, then 504) or "lost" (504, nothing saved)
         self.get_errors = 0  # the next this-many reads fail with HTTP 500
+        self.closed = 0  # clients closed
+        self.put_delay = 0  # loop turns a write takes, to let two actions overlap
 
     def install(self):
         portal = self
@@ -42,7 +48,7 @@ class FakePortal:
                     raise SunnyPortalAuthError("bad")
 
             async def close(self):
-                pass
+                portal.closed += 1
 
             async def get_plants(self):
                 await self.login()
@@ -57,6 +63,8 @@ class FakePortal:
             async def set_battery_windows(self, plant_id, *, active, windows, current=None):
                 current = current or BatteryConfig(copy.deepcopy(portal.config))
                 body = current.put_body(active=active, windows=windows)
+                for _ in range(portal.put_delay):  # let other tasks run (time is frozen in these tests)
+                    await asyncio.sleep(0)
                 portal.puts.append(body)
                 if portal.put_error == "lost":
                     raise SunnyPortalError("PUT batteryConfig failed with HTTP 504: Gateway Timeout")

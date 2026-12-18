@@ -24,9 +24,11 @@ Sunny Portal’s time-controlled battery charging (Configuration › Energy mana
 - **Time-controlled battery charging** (switch): turns the feature on or off in Sunny Portal and keeps the windows.
 - **Overnight charging power** (number): the power *Charge battery tonight* uses. 4000 W by default, up to the maximum your system allows.
 - **Charging windows** (sensor): how many windows are set, with each window in the attributes.
-- **Tonight** (sensor): *Off*, *Charge* or *Hold* for the coming night (`off`, `charge`, `hold` in automations), with the start, end, power and day in the attributes.
+- **Tonight** (sensor): *Off*, *Charge* or *Hold* for the coming night (`off`, `charge`, `hold` in automations), with the start, end, power and day in the attributes. It reads *Off* while time-controlled charging is switched off, and stays available when a Sunny Portal read fails.
 - **Services** for automations and scripts: `charge_tonight` (with an optional power), `hold_tonight`, `cancel_tonight`, `clear_windows`, `add_window` and `set_windows`. Times are `HH:MM` in 5-minute steps; a window can’t cross midnight, so split it in two. Up to 12 windows per week.
 - **Apple Home:** the buttons and the switch can be added to Apple Home through Home Assistant’s HomeKit Bridge.
+
+Pressing *Charge* while *Hold* is set (or the other way round) replaces the night in one change: if Sunny Portal refuses it, the night that was set stays. After the night, time-controlled charging goes back to how it was before, unless you switched it off during the night or added a window of your own.
 
 “Tonight” is the next night that hasn’t ended yet: pressing at 22:00 on Monday sets Tuesday 01:00–07:00, and so does pressing at 00:30 on Tuesday. Windows you set yourself in Sunny Portal are left alone: if one overlaps tonight, the buttons don’t add anything. With fewer free windows than hours in the night, the windows get longer (two or three hours) so they still fit in Sunny Portal’s 12.
 
@@ -44,7 +46,7 @@ With HACS: **HACS › ⋮ › Custom repositories**, add `https://github.com/Jor
 
 By hand: copy `custom_components/sunnyportal_battery` into the `custom_components` folder of your Home Assistant configuration and restart Home Assistant.
 
-Then go to **Settings › Devices & services › Add integration › Sunny Portal Battery** and sign in with your SMA ID. If your SMA ID has several systems, choose one. The overnight start, end and default power are in the integration’s **Configure** options.
+Then go to **Settings › Devices & services › Add integration › Sunny Portal Battery** and sign in with your SMA ID. If your SMA ID has several systems, choose one. The overnight start and end are in the integration’s **Configure** options; the charging power is the *Overnight charging power* number.
 
 ## Example automations
 
@@ -122,7 +124,7 @@ sequence:
         state: hold
     then:
       - action: button.press
-        continue_on_error: true  # still restore the charger if Sunny Portal doesn't answer
+        continue_on_error: true  # still restore the charger if Sunny Portal doesn’t answer
         target:
           entity_id: button.sunny_portal_my_home_cancel_tonight
   - if:
@@ -240,7 +242,7 @@ sequence:
 
 ## Changes to your system
 
-The integration changes only Sunny Portal’s time-controlled battery charging, and only when you press a button, use the switch or the number, or call a service. Forecast-based and prioritized battery charging, peak load shaving and the optimization target are sent back as they were. It never changes your inverter’s own parameters.
+The integration changes only Sunny Portal’s time-controlled battery charging, and only when you press a button, use the switch or call a service. Forecast-based and prioritized battery charging, peak load shaving and the optimization target are sent back as they were. It never changes your inverter’s own parameters.
 
 ## Network use
 
@@ -252,7 +254,7 @@ This is the same web API the Sunny Portal website uses. SMA doesn’t publish it
 ## Where data is stored
 
 - Your SMA ID and password in Home Assistant’s configuration entry, like any other integration’s sign-in.
-- The overnight charging power and the windows *Charge* or *Hold battery tonight* added, in Home Assistant’s `.storage`, so they are still removed on time after a restart.
+- The overnight charging power and the windows *Charge* or *Hold battery tonight* added, in Home Assistant’s `.storage`, so they are still removed on time after a restart. Removing the integration deletes this file; press **Cancel tonight** first, or a night that is set stays in Sunny Portal and repeats every week until you remove it there.
 
 ## Development
 

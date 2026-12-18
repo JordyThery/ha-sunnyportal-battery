@@ -8,9 +8,10 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME, Platform
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.storage import Store
 
 from .api import SunnyPortalClient
-from .const import DOMAIN, WEEKDAYS
+from .const import DOMAIN, STORAGE_VERSION, WEEKDAYS
 from .coordinator import SunnyPortalCoordinator
 from .model import ChargingWindow, WindowError
 
@@ -19,7 +20,8 @@ PLATFORMS = [Platform.SWITCH, Platform.SENSOR, Platform.BUTTON, Platform.NUMBER]
 type SunnyPortalConfigEntry = ConfigEntry[SunnyPortalCoordinator]
 
 _DAYS = vol.All(
-    cv.ensure_list, [vol.In([*WEEKDAYS, *(d[:3] for d in WEEKDAYS), *(d.lower() for d in WEEKDAYS), "daily"])]
+    cv.ensure_list,
+    [vol.In([*WEEKDAYS, *(d[:3] for d in WEEKDAYS), *(d.lower() for d in WEEKDAYS), *(d[:3].lower() for d in WEEKDAYS), "daily"])],
 )
 _WINDOW = vol.Schema(
     {
@@ -48,8 +50,14 @@ TONIGHT_SCHEMA = vol.Schema(
 async def async_setup_entry(hass: HomeAssistant, entry: SunnyPortalConfigEntry) -> bool:
     client = SunnyPortalClient(entry.data[CONF_USERNAME], entry.data[CONF_PASSWORD])
     coordinator = SunnyPortalCoordinator(hass, entry, client)
-    await coordinator.async_load()
-    await coordinator.async_config_entry_first_refresh()
+    try:
+        await coordinator.async_load()
+        await coordinator.async_config_entry_first_refresh()
+    except BaseException:
+        # setup is retried with a new client and coordinator: stop this one's timer and close its connection
+        coordinator.async_shutdown_cleanup()
+        await client.close()
+        raise
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_reload))
@@ -67,6 +75,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: SunnyPortalConfigEntry)
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     await coordinator.client.close()
     return unloaded
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: SunnyPortalConfigEntry) -> None:
+    """Delete the stored night and charging power. Windows still in Sunny Portal stay there: press Cancel tonight first."""
+    await Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}").async_remove()
 
 
 def _coordinator(hass: HomeAssistant, call: ServiceCall) -> SunnyPortalCoordinator:

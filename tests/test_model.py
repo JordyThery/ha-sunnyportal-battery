@@ -146,3 +146,24 @@ def test_overlaps():
     assert ChargingWindow.build("03:00", "05:00", 2000, ["Wednesday"]).overlaps(night)
     assert not ChargingWindow.build("07:00", "08:00", 2000, ["Wednesday"]).overlaps(night)
     assert not ChargingWindow.build("03:00", "05:00", 2000, ["Thursday"]).overlaps(night)
+
+
+def test_unknown_window_fields_are_kept():
+    raw = {
+        "isNominalChargingPower": True,
+        "chargingPower": 5000,
+        "timestampStartLocal": "13:00:00",
+        "timestampEndLocal": "15:00:00",
+        "validDays": ["Monday"],
+        "futureField": 7,
+    }
+    window = ChargingWindow.from_api(raw)
+    assert window.power is None
+    assert window.to_api() == {
+        "futureField": 7,
+        "isNominalChargingPower": True,
+        "chargingPower": 5000,
+        "timestampStartLocal": "13:00",
+        "timestampEndLocal": "15:00",
+        "validDays": ["Monday"],
+    }

@@ -25,3 +25,9 @@ class SunnyPortalEntity(CoordinatorEntity[SunnyPortalCoordinator]):
             entry_type=DeviceEntryType.SERVICE,
             configuration_url=f"https://ennexos.sunnyportal.com/{coordinator.plant_id}/configuration/view-autonomous-energy-management-configuration",
         )
+
+    @property
+    def available(self) -> bool:
+        # One failed 15-minute read shouldn't make the buttons and the number disappear: they read Sunny Portal
+        # themselves when used. Entities that show Sunny Portal's values need at least one successful read.
+        return self.coordinator.data is not None

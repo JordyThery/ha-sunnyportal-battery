@@ -5,7 +5,7 @@
         "title": "Sunny Portal (ennexOS)",
         "description": "Sign in with the SMA ID you use for ennexos.sunnyportal.com.",
         "data": {
-          "username": "SMA ID (e-mail)",
+          "username": "SMA ID (email)",
           "password": "Password"
         }
       },
@@ -19,15 +19,16 @@
         "title": "Sign in again",
         "description": "Sunny Portal rejected the stored credentials.",
         "data": {
-          "username": "SMA ID (e-mail)",
+          "username": "SMA ID (email)",
           "password": "Password"
         }
       }
     },
     "error": {
-      "invalid_auth": "SMA ID rejected the e-mail or password.",
+      "invalid_auth": "SMA ID rejected the email or password.",
       "cannot_connect": "Could not reach Sunny Portal.",
-      "no_plants": "No systems were found for this SMA ID."
+      "no_plants": "No systems were found for this SMA ID.",
+      "wrong_account": "This SMA ID doesn’t have the system this entry is for. Sign in with the SMA ID you used when setting it up."
     },
     "abort": {
       "already_configured": "This system is already set up.",
@@ -38,11 +39,10 @@
     "step": {
       "init": {
         "title": "Overnight window",
-        "description": "Used by the Charge tonight and Hold tonight buttons. Times are HH:MM in 5-minute steps; the window cannot cross midnight.",
+        "description": "Used by the Charge tonight and Hold tonight buttons. Times are HH:MM in 5-minute steps; the window cannot cross midnight. Set the charging power with the Overnight charging power entity.",
         "data": {
           "night_start": "Start",
-          "night_end": "End",
-          "night_power": "Default charging power (W)"
+          "night_end": "End"
         }
       }
     },

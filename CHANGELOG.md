@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.0 — 2026-12-18
+
+- A night set with **Charge** or **Hold battery tonight** is now always removed in the morning, also when the connection to SMA ID drops at that moment, when Sunny Portal saves the change only after answering with an error, or when two actions run at the same time.
+- Pressing **Charge** while **Hold** is set (or the other way round) replaces the night in one change. If Sunny Portal refuses it, the night that was set stays.
+- After the night, time-controlled charging stays on when you added a window of your own during the night, and stays off when you switched it off.
+- **Tonight** reads *Off* while time-controlled charging is switched off, and replacing all windows with **Set windows** ends a night that was set.
+- A failed Sunny Portal read no longer makes the buttons, **Tonight** and the charging power unavailable, and a read is tried twice before it counts as failed.
+- An SMA ID outage no longer asks you to sign in again; only a rejected password does. Signing in again with an SMA ID that doesn’t have your system is refused.
+- The overnight charging power is now set only with the **Overnight charging power** entity; it’s no longer in **Configure**.
+- Removing the integration deletes its stored data. Error messages no longer include your system’s ID.
+
 ## 0.2.3 — 2026-12-03
 
 - When Sunny Portal fails to answer a read, the buttons and switches try once more before giving up, and show a clear Sunny Portal error instead of an unexpected error.

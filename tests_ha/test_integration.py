@@ -147,13 +147,13 @@ async def test_options(hass: HomeAssistant, portal):
     entry = await _setup(hass)
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"night_start": "0:30", "night_end": "06:00", "night_power": 3500}
+        result["flow_id"], {"night_start": "0:30", "night_end": "06:00"}
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.options["night_start"] == "00:30"
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"night_start": "07:00", "night_end": "06:00", "night_power": 3500}
+        result["flow_id"], {"night_start": "07:00", "night_end": "06:00"}
     )
     assert result["errors"] == {"base": "invalid_window"}
 

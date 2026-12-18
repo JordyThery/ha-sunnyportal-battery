@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta
@@ -56,7 +57,7 @@ def normalize_days(days: list[str] | str | None) -> list[str]:
 
 
 def _api_time(value: Any) -> str:
-    """Normalize a time from the API, keeping the raw text if it is not a recognisable time."""
+    """Normalize a time from the API, keeping the raw text if it is not a recognizable time."""
     try:
         return normalize_time(str(value))
     except WindowError:
@@ -71,6 +72,8 @@ class ChargingWindow:
     end: str
     power: int | None  # watts; None means the battery's nominal charging power
     days: list[str] = field(default_factory=lambda: list(WEEKDAYS))
+    # the window as Sunny Portal sent it, so a write keeps any field this integration doesn't know (not compared)
+    raw: dict[str, Any] | None = field(default=None, compare=False, repr=False)
 
     @classmethod
     def build(
@@ -103,16 +106,20 @@ class ChargingWindow:
             end=_api_time(data.get("timestampEndLocal", "")),
             power=None if nominal else int(data.get("chargingPower") or 0),
             days=list(data.get("validDays") or []),
+            raw=dict(data),
         )
 
     def to_api(self) -> dict[str, Any]:
-        return {
+        raw = self.raw or {}
+        nominal_power = raw.get("chargingPower", 0) if raw.get("isNominalChargingPower") else 0
+        known = {
             "isNominalChargingPower": self.power is None,
-            "chargingPower": 0 if self.power is None else self.power,
+            "chargingPower": nominal_power if self.power is None else self.power,
             "timestampStartLocal": self.start,
             "timestampEndLocal": self.end,
             "validDays": list(self.days),
         }
+        return {**{k: v for k, v in raw.items() if k not in known}, **known}
 
     def describe(self) -> str:
         days = "daily" if len(self.days) == 7 else ", ".join(d[:3] for d in self.days)
@@ -208,7 +215,7 @@ def night_blocks(start: str, end: str, max_blocks: int) -> list[tuple[str, str]]
         cuts = [m for m in range(step, 24 * 60, step) if first < m < last]
         edges = [first, *cuts, last]
         if len(edges) - 1 <= max_blocks:
-            return [(_clock(a), _clock(b)) for a, b in zip(edges, edges[1:])]
+            return [(_clock(a), _clock(b)) for a, b in itertools.pairwise(edges)]
     return [(_clock(first), _clock(last))]
 
 

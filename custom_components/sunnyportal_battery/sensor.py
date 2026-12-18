@@ -56,11 +56,13 @@ class TonightSensor(SunnyPortalEntity, SensorEntity):
         super().__init__(coordinator, "tonight")
 
     @property
+    def available(self) -> bool:
+        # tonight's plan is kept in Home Assistant: it stays readable when one Sunny Portal read fails
+        return True
+
+    @property
     def native_value(self) -> str:
-        windows = self.coordinator.pending_windows
-        if not windows:
-            return "off"
-        return "hold" if windows[0].power == 0 else "charge"
+        return self.coordinator.tonight_state
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -76,5 +78,6 @@ class TonightSensor(SunnyPortalEntity, SensorEntity):
             "day": first.days[0] if first.days else None,
             "window": ChargingWindow(first.start, last.end, first.power, first.days).describe(),
             "blocks": [w.describe() for w in windows],
-            "removed_at": pending["remove_at"],
+            "removed_at": pending["remove_at"],  # when the windows will be removed (name kept for existing automations)
+            "confirmed": pending.get("confirmed") is not False,
         }

@@ -5,9 +5,13 @@ import copy
 
 import aiohttp
 import pytest
-import sunnyportal_battery.api as api
 from aiohttp import web
-from sunnyportal_battery.api import SunnyPortalAuthError, SunnyPortalClient, SunnyPortalError
+from sunnyportal_battery import api
+from sunnyportal_battery.api import (
+    SunnyPortalAuthError,
+    SunnyPortalClient,
+    SunnyPortalError,
+)
 from sunnyportal_battery.model import ChargingWindow
 from test_model import REAL_CONFIG
 
@@ -22,6 +26,8 @@ def make_app(state):
 
     async def authenticate(request):
         form = await request.post()
+        if state.get("auth_status"):
+            return web.Response(status=state["auth_status"], text="Service Unavailable")
         if form.get("password") != "secret":
             return web.Response(status=200, text="Invalid username or password")
         return web.Response(
@@ -34,9 +40,15 @@ def make_app(state):
         if form["grant_type"] == "authorization_code":
             assert form["code"] == "CODE1" and form["code_verifier"]
         n = len(state["token_calls"])
+        if state.get("token_status"):
+            return web.Response(status=state["token_status"])
+        if state.get("token_empty"):
+            return web.json_response({"error": "nothing"})
         return web.json_response({"access_token": f"AT{n}", "refresh_token": f"RT{n}", "expires_in": 300})
 
     def authorized(request):
+        if state.get("always_401"):
+            return False
         expected = state.get("valid_token")
         got = request.headers.get("Authorization")
         return expected is None or got == f"Bearer {expected}"
@@ -171,6 +183,70 @@ def test_gateway_timeout_and_slow_portal(server):
                     await client.set_battery_windows("40000001", active=True, windows=[window])
             finally:
                 api._REQUEST_TIMEOUT = old
+        finally:
+            await client.close()
+
+    loop.run_until_complete(run())
+
+
+def test_sign_in_outage_is_not_a_wrong_password(server):
+    loop, state = server
+
+    async def run():
+        client = SunnyPortalClient("owner@example.com", "secret")
+        try:
+            state["auth_status"] = 503
+            with pytest.raises(SunnyPortalError) as err:
+                await client.get_battery_config("40000001")
+            assert not isinstance(err.value, SunnyPortalAuthError)
+            state["auth_status"] = None
+            state["token_status"] = 502
+            with pytest.raises(SunnyPortalError) as err:
+                await client.get_battery_config("40000001")
+            assert not isinstance(err.value, SunnyPortalAuthError)
+            state["token_status"] = None
+            state["token_empty"] = True
+            with pytest.raises(SunnyPortalError) as err:
+                await client.get_battery_config("40000001")
+            assert not isinstance(err.value, SunnyPortalAuthError)
+        finally:
+            await client.close()
+
+    loop.run_until_complete(run())
+
+
+def test_network_error_while_signing_in_is_a_portal_error(server):
+    loop, _ = server
+
+    async def run():
+        old = api.AUTH_URL
+        api.AUTH_URL = "http://127.0.0.1:9/auth"  # nothing listens here
+        client = SunnyPortalClient("owner@example.com", "secret")
+        try:
+            with pytest.raises(SunnyPortalError, match="Signing in"):
+                await client.get_battery_config("40000001")
+        finally:
+            api.AUTH_URL = old
+            await client.close()
+
+    loop.run_until_complete(run())
+
+
+def test_second_401_is_an_auth_error_without_plant_id(server):
+    loop, state = server
+
+    async def run():
+        client = SunnyPortalClient("owner@example.com", "secret")
+        try:
+            state["always_401"] = True
+            with pytest.raises(SunnyPortalAuthError):
+                await client.get_battery_config("40000001")
+            state["always_401"] = False
+            state["put_status"] = 504
+            window = ChargingWindow.build("01:00", "07:00", 0, ["Thursday"], 15000)
+            with pytest.raises(SunnyPortalError) as err:
+                await client.set_battery_windows("40000001", active=True, windows=[window])
+            assert "40000001" not in str(err.value)
         finally:
             await client.close()
 
