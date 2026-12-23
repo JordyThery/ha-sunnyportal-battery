@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.1 — 2026-12-23
+
+- A night set with **Charge** or **Hold battery tonight** is now also removed in the morning when Sunny Portal reports an error and saves the change only minutes later, even if you pressed **Cancel tonight** in between.
+- When a change from **Hold** to **Charge** (or the other way round) doesn’t reach Sunny Portal, the night that was set stays visible in **Tonight** and is still removed in the morning. Pressing the button again works.
+- **Charge** and **Hold battery tonight** no longer start your own windows by accident: if time-controlled charging is off and one of your windows would run before the night ends, nothing is added and the message says which window it is.
+- The actions are available in automations while Sunny Portal can’t be reached at startup, with a clear error.
+- Times without quotes in YAML, such as `start: 22:00`, now work, and an empty list of days means every day.
+- **Configure** no longer accepts 24:00 as the start of the night.
+- A dropped connection while signing in now reads “Could not reach Sunny Portal” instead of “Unknown error”.
+
 ## 0.3.0 — 2026-12-18
 
 - A night set with **Charge** or **Hold battery tonight** is now always removed in the morning, also when the connection to SMA ID drops at that moment, when Sunny Portal saves the change only after answering with an error, or when two actions run at the same time.
