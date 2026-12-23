@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Iterator
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -40,6 +41,37 @@ from .model import (
 
 _LOGGER = logging.getLogger(__name__)
 _READ_RETRY_DELAY = 3  # seconds
+_LATE_SAVE = timedelta(minutes=30)  # how long a write that seemed to fail can still turn up in Sunny Portal
+
+
+def _windows_of(night: dict[str, Any] | None) -> list[ChargingWindow]:
+    """The windows of a stored night; also reads the single window stored by 0.1.x."""
+    if not night:
+        return []
+    raw = night.get("windows") or ([night["window"]] if night.get("window") else [])
+    return [ChargingWindow.from_api(w) for w in raw]
+
+
+def _nights(night: dict[str, Any] | None) -> Iterator[dict[str, Any]]:
+    """A stored night, then the ones it was to replace while its own write isn't confirmed."""
+    while night:
+        yield night
+        night = night.get("previous")
+
+
+def _has_all(windows: list[ChargingWindow], wanted: list[ChargingWindow]) -> bool:
+    return all(any(w.same_slot(t) and w.power == t.power for w in windows) for t in wanted)
+
+
+def _comparable(windows: list[ChargingWindow]) -> list[tuple]:
+    """The windows in a fixed order. Nominal power is None, which can't be sorted between numbers."""
+    return sorted((w.start, w.end, tuple(w.days), w.power is None, w.power or 0) for w in windows)
+
+
+def _is_late(night: dict[str, Any]) -> bool:
+    """Long enough after the write that windows that aren't in Sunny Portal won't turn up anymore."""
+    written = dt_util.parse_datetime(night.get("written_at", "1970-01-01T00:00:00+00:00"))
+    return dt_util.utcnow() - written > _LATE_SAVE
 
 
 class SunnyPortalCoordinator(DataUpdateCoordinator[BatteryConfig]):
@@ -89,19 +121,25 @@ class SunnyPortalCoordinator(DataUpdateCoordinator[BatteryConfig]):
 
     @property
     def pending_windows(self) -> list[ChargingWindow]:
-        """Tonight's windows (one-hour blocks); also reads the single window stored by 0.1.x."""
-        pending = self.pending
-        if not pending:
-            return []
-        raw = pending.get("windows") or ([pending["window"]] if pending.get("window") else [])
-        return [ChargingWindow.from_api(w) for w in raw]
+        """The windows of the last night that was set (one-hour blocks)."""
+        return _windows_of(self.pending)
+
+    @property
+    def tonight(self) -> dict[str, Any] | None:
+        """The night to show: the last one known to be in Sunny Portal. While a change isn't confirmed, that is the
+        night it replaces, if there is one."""
+        return next((night for night in _nights(self.pending) if night.get("confirmed") is not False), self.pending)
+
+    @property
+    def tonight_windows(self) -> list[ChargingWindow]:
+        return _windows_of(self.tonight)
 
     @property
     def tonight_state(self) -> str:
         """off, charge or hold: what is in effect tonight (a night not yet confirmed in Sunny Portal counts as off)."""
-        windows = self.pending_windows
-        pending = self.pending or {}
-        if not windows or pending.get("confirmed") is False:
+        night = self.tonight or {}
+        windows = _windows_of(night)
+        if not windows or night.get("confirmed") is False:
             return "off"
         if self.data is not None and not self.data.is_active:
             return "off"  # time-controlled charging was switched off: the night's windows do nothing
@@ -138,16 +176,24 @@ class SunnyPortalCoordinator(DataUpdateCoordinator[BatteryConfig]):
 
     async def _confirm_pending(self, data: BatteryConfig) -> None:
         """A night whose write timed out: mark it confirmed once Sunny Portal shows its windows, or drop it
-        when a read well after the attempt shows they never arrived."""
-        pending = self.pending
+        when a read well after the attempt shows they never arrived. The night it was to replace then counts again."""
+        pending = night = self.pending
         if not pending or pending.get("confirmed") is not False:
             return
-        ours = self.pending_windows
-        if all(any(w.same_slot(t) and w.power == t.power for w in data.windows) for t in ours):
-            pending["confirmed"] = True
-            await self._store.async_save(self._stored)
-        elif dt_util.utcnow() - dt_util.parse_datetime(pending.get("written_at", "1970-01-01T00:00:00+00:00")) > timedelta(minutes=30):
-            await self._set_pending(None)
+        while night and night.get("confirmed") is False:
+            if _has_all(data.windows, _windows_of(night)):
+                night["confirmed"] = True
+                night.pop("previous", None)
+                break
+            if not _is_late(night):
+                break  # too early to tell
+            previous = night.get("previous")
+            if previous:
+                previous["was_active"] = night.get("was_active")  # may have changed since (switch, own window)
+            night = previous
+        await self._set_pending(night)
+        if night and night["remove_at"] != pending["remove_at"]:
+            self._schedule_cleanup(dt_util.parse_datetime(night["remove_at"]))
 
     # ---------- writes ----------
 
@@ -184,12 +230,11 @@ class SunnyPortalCoordinator(DataUpdateCoordinator[BatteryConfig]):
             now = await self.client.get_battery_config(self.plant_id)
         except SunnyPortalError:
             return None
-        wanted = sorted((w.start, w.end, w.power, tuple(w.days)) for w in windows)
-        stored = sorted((w.start, w.end, w.power, tuple(w.days)) for w in now.windows)
-        return now if now.is_active == active and stored == wanted else None
+        return now if now.is_active == active and _comparable(now.windows) == _comparable(windows) else None
 
     def _is_ours(self, window: ChargingWindow) -> bool:
-        return any(window.same_slot(t) and window.power == t.power for t in self.pending_windows)
+        """Added by a one-night button. Includes the nights that an unconfirmed one was to replace."""
+        return any(_has_all([window], [t]) for night in _nights(self.pending) for t in _windows_of(night))
 
     async def async_set_windows(self, windows: list[ChargingWindow], active: bool = True) -> None:
         async with self._lock:
@@ -199,7 +244,7 @@ class SunnyPortalCoordinator(DataUpdateCoordinator[BatteryConfig]):
                 if any(self._is_ours(w) for w in windows):
                     await self._update_pending(was_active=active)
                 else:
-                    await self._set_pending(None)  # the night's windows were replaced: nothing left to remove
+                    await self._end_night()  # the night's windows were replaced: nothing left to remove
 
     async def async_add_window(self, window: ChargingWindow) -> None:
         async with self._lock:
@@ -221,7 +266,7 @@ class SunnyPortalCoordinator(DataUpdateCoordinator[BatteryConfig]):
     async def async_clear(self) -> None:
         async with self._lock:
             await self._write(active=False, windows=[])
-            await self._set_pending(None)
+            await self._end_night()
 
     # ---------- one-night windows ----------
 
@@ -252,9 +297,19 @@ class SunnyPortalCoordinator(DataUpdateCoordinator[BatteryConfig]):
                     "it was not created by this button, so it is left alone"
                 )
             windows = [ChargingWindow(start, end, night.power, [day]) for start, end in blocks]
+            remove_at = next_window_end(now, self.night_end) + timedelta(minutes=1)
+            if not current.is_active:
+                # Sunny Portal has one on/off switch for all windows: switching it on for tonight starts these too
+                own = next((w for w in base if w.runs_between(now, remove_at)), None)
+                if own:
+                    raise HomeAssistantError(
+                        f"Time-controlled charging is off, and your own window {own.describe()} would also start if it "
+                        "were switched on for tonight. Remove that window, or switch time-controlled charging on first"
+                    )
             previous = self.pending
             was_active = previous.get("was_active") if previous else current.is_active
-            remove_at = next_window_end(now, self.night_end) + timedelta(minutes=1)
+            if previous and previous.get("confirmed") is False and _windows_of(previous) == windows:
+                previous = previous.get("previous")  # the same night tried again
             # Stored before the write: if Sunny Portal saves it only after we gave up waiting, the windows
             # are still known and removed after the night (confirmed by a later read).
             await self._set_pending(
@@ -271,42 +326,36 @@ class SunnyPortalCoordinator(DataUpdateCoordinator[BatteryConfig]):
             try:
                 await self._write(active=True, windows=base + windows, current=current)
             except HomeAssistantError:
-                await self._after_failed_write(previous)
+                await self._after_failed_write()
                 raise
             await self._update_pending(confirmed=True, previous=None)
 
-    async def _after_failed_write(self, previous: dict[str, Any] | None) -> None:
-        """The write failed: check what Sunny Portal has now and keep the record that matches it."""
+    async def _after_failed_write(self) -> None:
+        """The write failed: confirm the night if Sunny Portal has it after all.
+
+        Otherwise the unconfirmed record stays, also when the windows aren't there now: Sunny Portal can still save
+        them minutes later, and then they must be removed in the morning. A later read confirms or drops it.
+        """
         try:
             now = await self.client.get_battery_config(self.plant_id)
         except SunnyPortalError:
-            return  # unknown: keep the unconfirmed record; a later read confirms or drops it
-        if all(any(w.same_slot(t) and w.power == t.power for w in now.windows) for t in self.pending_windows):
-            await self._update_pending(confirmed=True, previous=None)
             return
-        # not there: the earlier night (if any) is still in place
-        if previous:
-            self._stored["pending"] = previous
-            await self._store.async_save(self._stored)
-            self._schedule_cleanup(dt_util.parse_datetime(previous["remove_at"]))
-            self.async_update_listeners()
-        else:
-            await self._set_pending(None)
+        if _has_all(now.windows, self.pending_windows):
+            await self._update_pending(confirmed=True, previous=None)
 
     async def async_cancel_tonight(self) -> None:
         """Remove tonight's windows. A block that is already running still runs to its end."""
         async with self._lock:
-            await self._cancel_tonight()
+            await self._remove_night()
+            await self._end_night()
 
-    async def _cancel_tonight(self) -> None:
+    async def _remove_night(self) -> None:
+        """Take the night's windows out of Sunny Portal."""
         pending = self.pending
         if not pending:
             return
         current = await self._read()
         remaining = [w for w in current.windows if not self._is_ours(w)]
-        # an earlier night replaced in a write that may not have landed: remove its windows too
-        prev = [ChargingWindow.from_api(w) for w in (pending.get("previous") or {}).get("windows", [])]
-        remaining = [w for w in remaining if not any(w.same_slot(t) and w.power == t.power for t in prev)]
         # Without windows left the feature goes off. Otherwise it goes back to what it was before the night,
         # unless someone switched it off during the night (then it stays off).
         active = bool(remaining) and current.is_active and bool(pending.get("was_active"))
@@ -314,7 +363,15 @@ class SunnyPortalCoordinator(DataUpdateCoordinator[BatteryConfig]):
             await self._write(active=active, windows=remaining, current=current)
         else:
             self.async_set_updated_data(current)  # already gone from Sunny Portal: nothing to write
-        await self._set_pending(None)
+
+    async def _end_night(self) -> None:
+        """Forget the night. One that Sunny Portal may still save after a failed write is kept until a later read
+        settles it, so that it can't stay behind and repeat every week."""
+        pending = self.pending
+        if pending and pending.get("confirmed") is False and not _is_late(pending):
+            await self._update_pending(previous=None)
+        else:
+            await self._set_pending(None)
 
     async def _update_pending(self, **changes: Any) -> None:
         if not self.pending:
@@ -344,7 +401,9 @@ class SunnyPortalCoordinator(DataUpdateCoordinator[BatteryConfig]):
         async def _run(_now: datetime) -> None:
             self._unsub_cleanup = None
             try:
-                await self.async_cancel_tonight()
+                async with self._lock:
+                    await self._remove_night()
+                    await self._set_pending(None)
             except Exception as err:  # noqa: BLE001 - any failure must lead to a retry, or the windows stay for good
                 _LOGGER.warning("Could not remove tonight's charging window, retrying in 10 min: %s", err)
                 self._schedule_cleanup(dt_util.now() + timedelta(minutes=10))

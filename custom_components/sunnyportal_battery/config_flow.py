@@ -134,8 +134,8 @@ class SunnyPortalOptionsFlow(OptionsFlow):
             try:
                 start = normalize_time(user_input[CONF_NIGHT_START])
                 end = normalize_time(user_input[CONF_NIGHT_END])
-                if end != "24:00" and end <= start:
-                    raise WindowError("crosses midnight")
+                if start == "24:00" or (end != "24:00" and end <= start):
+                    raise WindowError("no time between start and end")
             except WindowError:
                 errors["base"] = "invalid_window"
             else:

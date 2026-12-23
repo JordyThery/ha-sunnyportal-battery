@@ -39,8 +39,8 @@ def normalize_time(value: str | time) -> str:
 
 
 def normalize_days(days: list[str] | str | None) -> list[str]:
-    """Return weekday names in Sunny Portal spelling; None or 'daily' means every day."""
-    if days is None or days == "daily" or days == ["daily"]:
+    """Return weekday names in Sunny Portal spelling; nothing or 'daily' means every day."""
+    if not days or days == "daily" or days == ["daily"]:
         return list(WEEKDAYS)
     if isinstance(days, str):
         days = [days]
@@ -137,6 +137,20 @@ class ChargingWindow:
             return _minutes(self.start) < _minutes(other.end) and _minutes(other.start) < _minutes(self.end)
         except WindowError:
             return False
+
+    def runs_between(self, begin: datetime, until: datetime) -> bool:
+        """True if this window runs at any moment from `begin` up to `until` (local datetimes)."""
+        try:
+            start, _ = _minutes(self.start), _minutes(self.end)
+        except WindowError:
+            return False
+        day = begin.replace(hour=0, minute=0, second=0, microsecond=0)
+        while day < until:
+            starts = day.replace(hour=start // 60 % 24, minute=start % 60)
+            if WEEKDAYS[day.weekday()] in self.days and starts < until and _end_on(day, self.end) > begin:
+                return True
+            day += timedelta(days=1)
+        return False
 
 
 @dataclass

@@ -42,6 +42,8 @@ def make_app(state):
         n = len(state["token_calls"])
         if state.get("token_status"):
             return web.Response(status=state["token_status"])
+        if state.get("token_text"):
+            return web.Response(text=state["token_text"], content_type="text/html")
         if state.get("token_empty"):
             return web.json_response({"error": "nothing"})
         return web.json_response({"access_token": f"AT{n}", "refresh_token": f"RT{n}", "expires_in": 300})
@@ -247,6 +249,23 @@ def test_second_401_is_an_auth_error_without_plant_id(server):
             with pytest.raises(SunnyPortalError) as err:
                 await client.set_battery_windows("40000001", active=True, windows=[window])
             assert "40000001" not in str(err.value)
+        finally:
+            await client.close()
+
+    loop.run_until_complete(run())
+
+
+def test_login_wraps_every_failure(server):
+    """The sign-in form calls login() directly: it only knows this client's own errors."""
+    loop, state = server
+
+    async def run():
+        client = SunnyPortalClient("owner@example.com", "secret")
+        try:
+            state["token_text"] = "<html>Maintenance</html>"
+            with pytest.raises(SunnyPortalError, match="Signing in") as err:
+                await client.login()
+            assert not isinstance(err.value, SunnyPortalAuthError)
         finally:
             await client.close()
 

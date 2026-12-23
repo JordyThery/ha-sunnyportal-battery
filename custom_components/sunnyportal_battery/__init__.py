@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import homeassistant.helpers.config_validation as cv
 import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
@@ -9,6 +11,7 @@ from homeassistant.const import CONF_PASSWORD, CONF_USERNAME, Platform
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.storage import Store
+from homeassistant.helpers.typing import ConfigType
 
 from .api import SunnyPortalClient
 from .const import DOMAIN, STORAGE_VERSION, WEEKDAYS
@@ -16,6 +19,7 @@ from .coordinator import SunnyPortalCoordinator
 from .model import ChargingWindow, WindowError
 
 PLATFORMS = [Platform.SWITCH, Platform.SENSOR, Platform.BUTTON, Platform.NUMBER]
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 type SunnyPortalConfigEntry = ConfigEntry[SunnyPortalCoordinator]
 
@@ -23,10 +27,23 @@ _DAYS = vol.All(
     cv.ensure_list,
     [vol.In([*WEEKDAYS, *(d[:3] for d in WEEKDAYS), *(d.lower() for d in WEEKDAYS), *(d[:3].lower() for d in WEEKDAYS), "daily"])],
 )
+
+
+def _time(value: Any) -> str:
+    """A time as text. YAML reads an unquoted 22:00 as the number 1320 (minutes) and 22:00:00 as 79200 (seconds):
+    write those back as 22:00. Other numbers can't come from a time."""
+    if isinstance(value, int) and not isinstance(value, bool):
+        minutes = value if 60 <= value <= 24 * 60 else value // 60 if 3600 <= value <= 24 * 3600 else None
+        if minutes is None:
+            raise vol.Invalid(f"invalid time '{value}', expected HH:MM in quotes")
+        return f"{minutes // 60:02d}:{minutes % 60:02d}"
+    return cv.string(value)
+
+
 _WINDOW = vol.Schema(
     {
-        vol.Required("start"): cv.string,
-        vol.Required("end"): cv.string,
+        vol.Required("start"): _time,
+        vol.Required("end"): _time,
         vol.Optional("power"): vol.Any(None, vol.All(vol.Coerce(int), vol.Range(min=0))),
         vol.Optional("days"): _DAYS,
     }
@@ -47,6 +64,12 @@ TONIGHT_SCHEMA = vol.Schema(
 )
 
 
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    # here and not per entry, so the actions also exist while Sunny Portal is down at startup
+    _register_services(hass)
+    return True
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: SunnyPortalConfigEntry) -> bool:
     client = SunnyPortalClient(entry.data[CONF_USERNAME], entry.data[CONF_PASSWORD])
     coordinator = SunnyPortalCoordinator(hass, entry, client)
@@ -61,7 +84,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: SunnyPortalConfigEntry) 
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_reload))
-    _register_services(hass)
     return True
 
 
@@ -83,12 +105,14 @@ async def async_remove_entry(hass: HomeAssistant, entry: SunnyPortalConfigEntry)
 
 
 def _coordinator(hass: HomeAssistant, call: ServiceCall) -> SunnyPortalCoordinator:
-    entries = [e for e in hass.config_entries.async_loaded_entries(DOMAIN)]
+    entries = hass.config_entries.async_loaded_entries(DOMAIN)
+    if not entries:
+        raise HomeAssistantError("Sunny Portal Battery isn't ready: it isn't set up, or Sunny Portal can't be reached")
     wanted = call.data.get("config_entry_id")
     if wanted:
         entries = [e for e in entries if e.entry_id == wanted]
     if len(entries) != 1:
-        raise HomeAssistantError("Specify config_entry_id: zero or several Sunny Portal Battery entries match")
+        raise HomeAssistantError("Specify config_entry_id: no single Sunny Portal Battery entry matches")
     return entries[0].runtime_data
 
 
@@ -101,9 +125,6 @@ def _build(coordinator: SunnyPortalCoordinator, data: dict) -> ChargingWindow:
 
 
 def _register_services(hass: HomeAssistant) -> None:
-    if hass.services.has_service(DOMAIN, "set_windows"):
-        return
-
     async def set_windows(call: ServiceCall) -> None:
         coordinator = _coordinator(hass, call)
         await coordinator.async_set_windows([_build(coordinator, w) for w in call.data["windows"]])

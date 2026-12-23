@@ -18,7 +18,7 @@ Sets the Sunny Home Manager 2.0’s time-controlled battery charging windows in 
 - `custom_components/sunnyportal_battery/`
   - `api.py`: the SMA ID sign-in (PKCE, as the Sunny Portal web app does it) and the three calls: `GET /navigation` (systems), `GET /plants/{id}/energymanagement` (read), `PUT /plants/{id}/energymanagement/batteryConfig` (write). No Home Assistant imports.
   - `model.py`: charging windows, the PUT body, and which night “tonight” is. No Home Assistant imports.
-  - `coordinator.py`: reads every 15 minutes, every write, and the one-night window (stored in `.storage/sunnyportal_battery.<entry id>`, removed one minute after it ends, also after a restart).
+  - `coordinator.py`: reads every 15 minutes, every write, and the one-night window (stored in `.storage/sunnyportal_battery.<entry id>`, removed one minute after it ends, also after a restart). A night is stored before its write; when the write fails it stays as unconfirmed (with the night it replaces in `previous`) until a read shows its windows, or a read more than 30 minutes later doesn’t. Never drop it earlier, also not on cancel: Sunny Portal can save a failed write minutes later, and those windows would repeat every week.
   - `__init__.py` (services), `config_flow.py` (sign-in, system choice, re-authentication, options), entity platforms `switch`, `sensor`, `button`, `number`, and `brand/` (the icon, shown from Home Assistant 2026.3).
 - `tests/`: the sign-in and window rules against a local fake of SMA ID and Sunny Portal, without Home Assistant.
 - `tests_ha/`: the integration inside Home Assistant (`pytest-homeassistant-custom-component`) with an in-memory fake portal.
@@ -34,7 +34,7 @@ Sets the Sunny Home Manager 2.0’s time-controlled battery charging windows in 
 ## Rules
 
 - **Only time-controlled charging changes.** Never change forecast-based or prioritized charging, peak load shaving or the optimization target, and never write the inverter’s own parameters from here.
-- **Leave Jordy’s own windows alone.** The one-night buttons add and remove only the window they created; a window with the same slot that they didn’t create is refused, not overwritten.
+- **Leave Jordy’s own windows alone.** The one-night buttons add and remove only the window they created; a window with the same slot that they didn’t create is refused, not overwritten. With time-controlled charging off, a night is also refused when one of his own windows would run before the cleanup (there is one on/off flag for all windows).
 - **No real identifiers in the repo.** No SMA ID, password, plant ID, serial or hostname of Jordy’s system in code, tests, docs or commit messages; tests use made-up values (the plant ID in tests is fictional).
 - **Live tests** on Jordy’s system only with his go, at most 4000 W, and always back to the state before the test (check in Sunny Portal itself). Never type his passwords: he signs in himself.
 - No new third-party dependencies (the manifest has no requirements; `aiohttp` comes with Home Assistant) without asking Jordy.
@@ -47,7 +47,9 @@ pytest                                                                     # tes
 pytest -c /dev/null --rootdir . -p no:homeassistant -p no:socket tests     # tests
 ```
 
-No real network in either. GitHub Actions runs both, plus HACS validation and hassfest (`.github/workflows/validate.yml`).
+No real network in either. If every `tests_ha` test errors before it starts, a package is newer than Home Assistant’s own version list allows: run the second install line from `validate.yml`.
+
+GitHub Actions runs both, plus HACS validation and hassfest (`.github/workflows/validate.yml`).
 
 ## Releasing
 

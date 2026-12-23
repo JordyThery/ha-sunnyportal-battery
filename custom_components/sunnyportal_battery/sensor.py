@@ -66,9 +66,9 @@ class TonightSensor(SunnyPortalEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        pending = self.coordinator.pending
-        windows = self.coordinator.pending_windows
-        if not pending or not windows:
+        night = self.coordinator.tonight
+        windows = self.coordinator.tonight_windows
+        if not night or not windows:
             return {"night_start": self.coordinator.night_start, "night_end": self.coordinator.night_end}
         first, last = windows[0], windows[-1]
         return {
@@ -78,6 +78,6 @@ class TonightSensor(SunnyPortalEntity, SensorEntity):
             "day": first.days[0] if first.days else None,
             "window": ChargingWindow(first.start, last.end, first.power, first.days).describe(),
             "blocks": [w.describe() for w in windows],
-            "removed_at": pending["remove_at"],  # when the windows will be removed (name kept for existing automations)
-            "confirmed": pending.get("confirmed") is not False,
+            "removed_at": night["remove_at"],  # when the windows will be removed (name kept for existing automations)
+            "confirmed": night.get("confirmed") is not False,
         }

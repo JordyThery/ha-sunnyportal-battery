@@ -94,6 +94,13 @@ class SunnyPortalClient:
     # ---------- authentication ----------
 
     async def login(self) -> None:
+        """Sign in. Every failure is a SunnyPortalError, also a dropped connection or an unreadable answer."""
+        try:
+            await self._login()
+        except (TimeoutError, aiohttp.ClientError, KeyError, ValueError) as err:
+            raise SunnyPortalError(f"Signing in to SMA ID failed: {type(err).__name__} {err}".strip()) from err
+
+    async def _login(self) -> None:
         session = await self._get_session()
         # Start without SMA ID's cookies: with a session still signed in, SMA ID would skip the login form.
         session.cookie_jar.clear()
