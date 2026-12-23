@@ -34,7 +34,11 @@ jobs:
         with:
           python-version: "3.14"
       - name: Install
-        run: pip install pytest-homeassistant-custom-component
+        # The second install applies Home Assistant's own version list: pip alone picks newer releases of some packages
+        # than Home Assistant runs with, and the test plugin breaks on those.
+        run: |
+          pip install pytest-homeassistant-custom-component
+          pip install -c "$(python -c 'import homeassistant, pathlib; print(pathlib.Path(homeassistant.__file__).with_name("package_constraints.txt"))')" pytest-homeassistant-custom-component
       - name: Sign-in and window rules
         run: python -m pytest -c /dev/null --rootdir . -p no:homeassistant -p no:socket -q tests
       - name: Integration
