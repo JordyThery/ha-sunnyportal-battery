@@ -78,7 +78,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SunnyPortalConfigEntry) 
         await coordinator.async_config_entry_first_refresh()
     except BaseException:
         # setup is retried with a new client and coordinator: stop this one's timer and close its connection
-        coordinator.async_shutdown_cleanup()
+        coordinator.async_stop_timers()
         await client.close()
         raise
     entry.runtime_data = coordinator
@@ -93,7 +93,7 @@ async def _async_reload(hass: HomeAssistant, entry: SunnyPortalConfigEntry) -> N
 
 async def async_unload_entry(hass: HomeAssistant, entry: SunnyPortalConfigEntry) -> bool:
     coordinator = entry.runtime_data
-    coordinator.async_shutdown_cleanup()
+    coordinator.async_stop_timers()
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     await coordinator.client.close()
     return unloaded

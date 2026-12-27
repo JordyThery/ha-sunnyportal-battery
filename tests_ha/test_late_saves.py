@@ -116,7 +116,7 @@ async def test_pressing_again_after_a_failure(hass: HomeAssistant, portal, freez
     await _press(hass, "hold_battery_tonight")
     await _fail(hass, portal, "charge_battery_tonight")
     await _press(hass, button)
-    assert _powers(portal) == [4000 if button.startswith("charge") else 0] * 12
+    assert _powers(portal) == [4000 if button.startswith("charge") else 0]
     assert _tonight(hass).state == ("charge" if button.startswith("charge") else "hold")
     await _morning(hass, freezer)
     assert portal.config == REAL_CONFIG
@@ -184,9 +184,7 @@ async def test_dropped_night_restores_the_replaced_one(hass: HomeAssistant, port
 async def test_restored_night_keeps_what_the_user_changed(hass: HomeAssistant, portal, freezer):
     """A window of the user's own, added while the change was unconfirmed, stays active after the night."""
     _tuesday_evening(freezer)
-    entry = await _setup(hass)
-    hass.config_entries.async_update_entry(entry, options={"night_end": "04:00"})  # nine blocks: room for an own window
-    await hass.async_block_till_done()
+    await _setup(hass)
     await _hold_then_lost_charge(hass, portal)
     await hass.services.async_call(
         DOMAIN, "add_window", {"start": "12:00", "end": "14:00", "power": 2000, "days": ["Saturday"]}, blocking=True
@@ -249,7 +247,7 @@ async def test_switched_off_own_window_outside_the_night_is_fine(hass: HomeAssis
     before = copy.deepcopy(portal.config)
     await _setup(hass)
     await _press(hass, "hold_battery_tonight")
-    assert len(_powers(portal)) == 7
+    assert len(_powers(portal)) == 2
     await _morning(hass, freezer)
     assert _tf(portal)["isActive"] is False
     assert len(_powers(portal)) == len(before["timeframeBasedBatteryCharging"]["timeframes"])
@@ -260,7 +258,7 @@ async def test_switched_on_own_window_before_the_night_is_fine(hass: HomeAssista
     _tf(portal).update(isActive=True, timeframes=[_own("Tuesday", "22:00", "24:00")])
     await _setup(hass)
     await _press(hass, "hold_battery_tonight")
-    assert len(_powers(portal)) == 7
+    assert len(_powers(portal)) == 2
 
 
 # ---------- actions and forms ----------
@@ -321,7 +319,7 @@ async def test_unquoted_times(hass: HomeAssistant, portal, start, end):
 @pytest.mark.parametrize("start", [7, 2200, True, -60])
 async def test_numbers_that_are_no_time_are_refused(hass: HomeAssistant, portal, start):
     await _setup(hass)
-    with pytest.raises(Exception) as err:  # noqa: PT011 - Home Assistant's own validation error or ours
+    with pytest.raises(Exception) as err:
         await hass.services.async_call(DOMAIN, "add_window", {"start": start, "end": "23:00"}, blocking=True)
     assert "time" in str(err.value).lower()
     assert not portal.puts

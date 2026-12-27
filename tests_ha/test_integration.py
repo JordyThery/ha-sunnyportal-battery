@@ -55,16 +55,14 @@ async def test_hold_tonight_and_auto_cleanup(hass: HomeAssistant, portal, freeze
     )
     tf = portal.config["timeframeBasedBatteryCharging"]
     assert tf["isActive"] is True
-    # half-hour blocks, so a cancel takes effect within half an hour
     assert tf["timeframes"] == [
         {
             "isNominalChargingPower": False,
             "chargingPower": 0,
-            "timestampStartLocal": f"{m // 60:02d}:{m % 60:02d}:00",
-            "timestampEndLocal": f"{(m + 30) // 60:02d}:{(m + 30) % 60:02d}:00",
+            "timestampStartLocal": "01:00:00",
+            "timestampEndLocal": "07:00:00",
             "validDays": ["Wednesday"],  # Tuesday 22:00 -> the coming night is Wednesday 01:00
         }
-        for m in range(60, 420, 30)
     ]
     state = hass.states.get(f"sensor.{PREFIX}_tonight")
     assert state.state == "hold"
@@ -73,7 +71,7 @@ async def test_hold_tonight_and_auto_cleanup(hass: HomeAssistant, portal, freeze
     assert state.attributes["day"] == "Wednesday"
     assert state.attributes["device_class"] == "enum"
     assert state.attributes["options"] == ["off", "charge", "hold"]
-    assert len(state.attributes["blocks"]) == 12
+    assert len(state.attributes["blocks"]) == 1
 
     # after 07:01 the window is removed and the original state is back
     freezer.move_to(dt_util.as_utc(datetime(2026, 12, 2, 7, 2, tzinfo=dt_util.get_default_time_zone())))
@@ -108,7 +106,7 @@ async def test_existing_windows_are_kept(hass: HomeAssistant, portal, freezer):
     await hass.services.async_call(
         "button", "press", {"entity_id": f"button.{PREFIX}_hold_battery_tonight"}, blocking=True
     )
-    assert len(portal.config["timeframeBasedBatteryCharging"]["timeframes"]) == 7
+    assert len(portal.config["timeframeBasedBatteryCharging"]["timeframes"]) == 2
     await hass.services.async_call("button", "press", {"entity_id": f"button.{PREFIX}_cancel_tonight"}, blocking=True)
     tf = portal.config["timeframeBasedBatteryCharging"]
     assert (
@@ -172,21 +170,16 @@ async def test_overlapping_own_window_is_refused(hass: HomeAssistant, portal, fr
     assert hass.states.get(f"sensor.{PREFIX}_tonight").state == "off"
 
 
-async def test_longer_blocks_when_slots_are_short(hass: HomeAssistant, portal, freezer):
+async def test_all_windows_in_use(hass: HomeAssistant, portal, freezer):
     freezer.move_to(dt_util.as_utc(datetime(2026, 12, 1, 22, 0, tzinfo=dt_util.get_default_time_zone())))
     await _setup(hass)
-    days = ["Monday", "Tuesday", "Thursday", "Friday", "Saturday", "Sunday"]
-    windows = [{"start": f"{10 + i}:00", "end": f"{11 + i}:00", "power": 1000, "days": [d]} for i, d in enumerate(days)]
-    windows += [{"start": f"{10 + i}:00", "end": f"{11 + i}:00", "power": 1000, "days": ["Wednesday"]} for i in range(3)]
+    windows = [{"start": f"{9 + i}:00", "end": f"{10 + i}:00", "power": 1000, "days": ["Friday"]} for i in range(12)]
     await hass.services.async_call(DOMAIN, "set_windows", {"windows": windows}, blocking=True)
-    await hass.services.async_call(
-        "button", "press", {"entity_id": f"button.{PREFIX}_charge_battery_tonight"}, blocking=True
-    )
-    tf = portal.config["timeframeBasedBatteryCharging"]["timeframes"]
-    ours = [(t["timestampStartLocal"], t["timestampEndLocal"]) for t in tf[9:]]
-    # three free slots: three-hour steps instead of twelve half-hour blocks
-    assert ours == [("01:00:00", "03:00:00"), ("03:00:00", "06:00:00"), ("06:00:00", "07:00:00")]
-    assert len(tf) == 12
+    before = copy.deepcopy(portal.config)
+    with pytest.raises(HomeAssistantError, match="all in use"):
+        await _press(hass, "charge_battery_tonight")
+    assert portal.config == before
+    assert hass.states.get(f"sensor.{PREFIX}_tonight").state == "off"
 
 
 def _tuesday_evening(freezer):
@@ -203,7 +196,7 @@ async def test_error_after_saving_counts_as_saved(hass: HomeAssistant, portal, f
     await _setup(hass)
     portal.put_error = "saved"
     await _press(hass, "hold_battery_tonight")
-    assert len(portal.config["timeframeBasedBatteryCharging"]["timeframes"]) == 12
+    assert len(portal.config["timeframeBasedBatteryCharging"]["timeframes"]) == 1
     assert hass.states.get(f"sensor.{PREFIX}_tonight").state == "hold"
     await _press(hass, "cancel_tonight")
     assert portal.config["timeframeBasedBatteryCharging"]["timeframes"] == []

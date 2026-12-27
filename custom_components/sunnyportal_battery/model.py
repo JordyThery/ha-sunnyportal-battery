@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import itertools
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta
@@ -176,6 +175,11 @@ class BatteryConfig:
     def windows(self) -> list[ChargingWindow]:
         return [ChargingWindow.from_api(t) for t in self.timeframe_block.get("timeframes") or []]
 
+    def with_windows(self, *, active: bool, windows: list[ChargingWindow]) -> BatteryConfig:
+        """This configuration with other windows."""
+        block = {**self.timeframe_block, "isActive": active, "timeframes": [w.to_api() for w in windows]}
+        return BatteryConfig({**self.raw, "timeframeBasedBatteryCharging": block})
+
     def put_body(self, *, active: bool, windows: list[ChargingWindow]) -> dict[str, Any]:
         """Body for PUT .../energymanagement/batteryConfig, keeping the other sections unchanged."""
         if len(windows) > MAX_TIMEFRAMES:
@@ -207,29 +211,14 @@ def _minutes(value: str) -> int:
     return hours * 60 + minutes
 
 
-def _clock(minutes: int) -> str:
-    return f"{minutes // 60:02d}:{minutes % 60:02d}"
+def parting_window(now: datetime) -> ChargingWindow:
+    """A harmless window (five minutes at 0 W, three days from now) to switch time-controlled charging off with.
 
-
-def night_blocks(start: str, end: str, max_blocks: int) -> list[tuple[str, str]]:
-    """Split start-end into back-to-back blocks, as short as `max_blocks` allows: 20 or 30 minutes, or whole hours.
-
-    The Sunny Home Manager finishes a window it has started even if the window is removed,
-    but drops windows that haven't started yet. Short blocks let a cancel take effect at the
-    next block instead of at the end of the night. With fewer free slots the blocks get longer
-    until they fit. With all 12 free: 13:00-17:00 in blocks of 20 minutes, 01:00-07:00 in blocks of 30.
+    The Sunny Home Manager picks up a change within a minute while time-controlled charging is on, but doesn't
+    notice that it is switched off: it goes on with the last windows it got, and repeats them every week. So this
+    window replaces them first.
     """
-    first, last = _minutes(start), _minutes(end)
-    if last <= first:
-        raise WindowError("A window cannot cross midnight; split it in two")
-    if max_blocks < 1:
-        raise WindowError(f"Sunny Portal allows at most {MAX_TIMEFRAMES} windows and they are all in use")
-    for step in (20, 30, *range(60, 24 * 60 + 60, 60)):
-        cuts = [m for m in range(step, 24 * 60, step) if first < m < last]
-        edges = [first, *cuts, last]
-        if len(edges) - 1 <= max_blocks:
-            return [(_clock(a), _clock(b)) for a, b in itertools.pairwise(edges)]
-    return [(_clock(first), _clock(last))]
+    return ChargingWindow("03:00", "03:05", 0, [WEEKDAYS[(now.weekday() + 3) % 7]])
 
 
 def _end_on(day: datetime, end: str) -> datetime:

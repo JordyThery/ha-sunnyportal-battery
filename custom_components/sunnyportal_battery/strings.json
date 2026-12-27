@@ -107,7 +107,7 @@
   "services": {
     "charge_tonight": {
       "name": "Charge battery tonight",
-      "description": "Adds charging for the coming night only, as short windows; they are removed again after the night.",
+      "description": "Adds charging for the coming night only, as one window; it is removed again after the night.",
       "fields": {
         "config_entry_id": {
           "name": "Config entry",

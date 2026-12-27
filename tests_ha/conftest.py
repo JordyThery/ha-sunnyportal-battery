@@ -91,6 +91,21 @@ def auto_enable_custom_integrations(enable_custom_integrations):
     yield
 
 
+@pytest.fixture(autouse=True)
+def one_step_off(request):
+    """Switching off takes two writes, five minutes apart. test_switching_off.py covers that; the other tests are
+    about what is set and removed, so there it is one write."""
+    if request.module.__name__.endswith("test_switching_off"):
+        yield
+        return
+
+    async def switch_off(self, windows, current):
+        await self._put(False, windows, current)
+
+    with patch("custom_components.sunnyportal_battery.coordinator.SunnyPortalCoordinator._switch_off", switch_off):
+        yield
+
+
 @pytest.fixture
 def portal():
     fake = FakePortal()

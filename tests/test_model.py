@@ -1,6 +1,4 @@
-from datetime import datetime
-
-import itertools
+from datetime import datetime, timedelta
 
 import pytest
 from sunnyportal_battery.model import (
@@ -9,9 +7,9 @@ from sunnyportal_battery.model import (
     WindowError,
     next_window_end,
     next_window_weekday,
-    night_blocks,
     normalize_days,
     normalize_time,
+    parting_window,
 )
 
 # The shape GET /plants/{id}/energymanagement returns for a system without windows.
@@ -130,22 +128,20 @@ def test_next_window(now, expected_day, expected_end):
     assert next_window_end(now, "07:00") == expected_end
 
 
-def test_night_blocks():
-    half_hours = night_blocks("01:00", "07:00", 12)
-    assert len(half_hours) == 12 and half_hours[0] == ("01:00", "01:30") and half_hours[-1] == ("06:30", "07:00")
-    twenty = night_blocks("13:00", "17:00", 12)
-    assert len(twenty) == 12 and twenty[0] == ("13:00", "13:20") and twenty[-1] == ("16:40", "17:00")
-    assert all(a[1] == b[0] for blocks in (half_hours, twenty) for a, b in itertools.pairwise(blocks))
-    assert night_blocks("01:00", "07:00", 11) == [
-        ("01:00", "02:00"), ("02:00", "03:00"), ("03:00", "04:00"),
-        ("04:00", "05:00"), ("05:00", "06:00"), ("06:00", "07:00"),
-    ]
-    assert night_blocks("00:30", "02:15", 3) == [("00:30", "01:00"), ("01:00", "02:00"), ("02:00", "02:15")]
-    assert night_blocks("01:00", "07:00", 3) == [("01:00", "03:00"), ("03:00", "06:00"), ("06:00", "07:00")]
-    assert night_blocks("01:00", "07:00", 1) == [("01:00", "07:00")]
-    assert night_blocks("22:00", "24:00", 2) == [("22:00", "23:00"), ("23:00", "24:00")]
-    with pytest.raises(WindowError):
-        night_blocks("01:00", "07:00", 0)
+def test_parting_window():
+    sunday = datetime(2026, 12, 27, 16, 0)
+    window = parting_window(sunday)
+    assert (window.power, window.days) == (0, ["Wednesday"])
+    assert not window.runs_between(sunday, sunday + timedelta(days=2))
+
+
+def test_with_windows_keeps_the_rest():
+    window = ChargingWindow("01:00", "07:00", 4000, ["Monday"])
+    raw = {"forecastBasedBatteryCharging": {"isActive": True}, "timeframeBasedBatteryCharging": {"maxChargingPower": 9000}}
+    config = BatteryConfig(raw).with_windows(active=False, windows=[window])
+    assert (config.is_active, config.windows, config.max_charging_power) == (False, [window], 9000)
+    assert config.raw["forecastBasedBatteryCharging"] == {"isActive": True}
+
 
 
 def test_overlaps():

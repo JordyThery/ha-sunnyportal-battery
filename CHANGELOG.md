@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.2 — 2026-12-27
+
+- **Cancel tonight**, **Cancel today** and **Clear all charging windows** now take effect within about a minute, also while a window is running. Until now, the battery stayed held or kept charging until the end of the night or daytime window, also with the shorter blocks of 0.4.1.
+- Fixed: windows that had been removed could run again a week later, because the Sunny Home Manager doesn’t notice when time-controlled charging is switched off. The integration now replaces its windows first and switches time-controlled charging off five minutes later. The same goes for the **Time-controlled battery charging** switch.
+- A night or daytime window is one window again instead of up to 12 blocks, which leaves room for your own.
+- After updating: if you have no windows of your own, press **Clear all charging windows** once, so that the Sunny Home Manager forgets any earlier windows.
+
 ## 0.4.1 — 2026-12-27
 
 - **Cancel tonight** and **Cancel today** take effect sooner: the night and the daytime window are now set in blocks of 20 or 30 minutes instead of one hour, so the battery returns to normal operation at the end of the current block.

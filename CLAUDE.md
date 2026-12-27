@@ -29,6 +29,7 @@ Sets the Sunny Home Manager 2.0’s time-controlled battery charging windows in 
 - A write sends all three sections of `batteryManagementConfiguration` (`priorityBasedBatteryCharging`, `timeframeBasedBatteryCharging`, `forecastBasedBatteryCharging`); the other two are sent back exactly as read. `maxChargingPower` is read only.
 - A window is `{isNominalChargingPower, chargingPower, timestampStartLocal, timestampEndLocal, validDays}`. The web app writes `"01:00"`; a read returns `"01:00:00"`. Compare windows only after normalizing (`normalize_time`).
 - The portal’s form offers times in 5-minute steps from 00:00 to 24:00, weekdays as `Monday` … `Sunday`, and accepts 0 W.
+- The Home Manager picks up a change within a minute while `isActive` is true, also in the middle of a window (33 to 41 seconds, 2026-12-27). It does **not** pick up `isActive: false`: it keeps running the last windows it got, also ones that hadn’t started yet. So never switch off in one write: `_switch_off` in `coordinator.py` writes `parting_window` first and switches off five minutes later (`parting` in the store, with the windows to put back). While that runs, `_view` shows the configuration as it will be.
 - Sunny Portal Classic is not supported (different site and API).
 
 ## Rules
