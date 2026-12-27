@@ -94,15 +94,15 @@ actions:
 alias: Charge EV tonight
 mode: single
 sequence:
+  # Hold first: if Sunny Portal fails, the script stops before the charger is changed.
+  - action: button.press
+    target:
+      entity_id: button.sunny_portal_my_home_hold_battery_tonight
   - action: input_text.set_value
     target:
       entity_id: input_text.ev_previous_charging_mode
     data:
       value: "{{ states('select.ev_charger_charging_mode') }}"
-  # Hold first: if Sunny Portal fails, the script stops before the charger is changed.
-  - action: button.press
-    target:
-      entity_id: button.sunny_portal_my_home_hold_battery_tonight
   - if:
       - condition: template
         value_template: "{{ not is_state('select.ev_charger_charging_mode', 'standard') }}"
@@ -177,6 +177,124 @@ actions:
 ```
 
 The hold ends at the next full hour after the car is done, since the Sunny Home Manager finishes a window it has started.
+
+**Charge the car during cheap weekend hours.** The same idea by day, for a tariff with cheap daytime hours: *Hold battery today* instead of *Hold battery tonight*. Set the daytime window in the integration’s **Configure** options and give your charger’s own schedule the same hours. Add a toggle helper *EV charging today*; the text helper is the one from the night example. Change the days and times below to your tariff’s.
+
+```yaml
+# Script: Charge EV today (script.charge_ev_today)
+alias: Charge EV today
+mode: single
+sequence:
+  - if:
+      - condition: not
+        conditions:
+          - condition: time
+            weekday: [sat, sun]
+            after: "07:05:00"
+            before: "17:00:00"
+    then:
+      - stop: Only on Saturday and Sunday, between 07:05 and 17:00
+        error: true
+  - action: button.press
+    target:
+      entity_id: button.sunny_portal_my_home_hold_battery_today
+  - if:
+      - condition: state
+        entity_id: input_boolean.ev_charging_today
+        state: "off"
+    then:
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.ev_previous_charging_mode
+        data:
+          value: "{{ states('select.ev_charger_charging_mode') }}"
+  - action: input_boolean.turn_on
+    target:
+      entity_id: input_boolean.ev_charging_today
+  - action: select.select_option
+    target:
+      entity_id: select.ev_charger_charging_mode
+    data:
+      option: standard
+```
+
+```yaml
+# Script: Stop EV today (script.stop_ev_today)
+alias: Stop EV today
+mode: single
+sequence:
+  - if:
+      - condition: state
+        entity_id: sensor.sunny_portal_my_home_today
+        state: hold
+    then:
+      - action: button.press
+        continue_on_error: true  # still restore the charger if Sunny Portal doesn’t answer
+        target:
+          entity_id: button.sunny_portal_my_home_cancel_today
+  - if:
+      - condition: template
+        value_template: >-
+          {{ states('input_text.ev_previous_charging_mode') in ['standard', 'smart', 'solar']
+             and states('input_text.ev_previous_charging_mode') != states('select.ev_charger_charging_mode') }}
+    then:
+      - action: select.select_option
+        target:
+          entity_id: select.ev_charger_charging_mode
+        data:
+          option: "{{ states('input_text.ev_previous_charging_mode') }}"
+  - action: input_boolean.turn_off
+    target:
+      entity_id: input_boolean.ev_charging_today
+```
+
+```yaml
+# Automation: EV today – end
+alias: EV today – end
+mode: single
+triggers:
+  - trigger: numeric_state
+    entity_id: sensor.ev_charger_power
+    below: 100
+    for:
+      minutes: 10
+    id: car_done
+  - trigger: time
+    at: "17:05:00"
+    id: end
+  - trigger: homeassistant  # Home Assistant was off at 17:05
+    event: start
+    id: start
+conditions:
+  - condition: state
+    entity_id: input_boolean.ev_charging_today
+    state: "on"
+  - condition: or
+    conditions:
+      - condition: trigger
+        id: end
+      - condition: and
+        conditions:
+          - condition: trigger
+            id: car_done
+          - condition: time
+            after: "13:00:00"  # the start of the daytime window
+            before: "17:00:00"
+      - condition: and
+        conditions:
+          - condition: trigger
+            id: start
+          - condition: not
+            conditions:
+              - condition: time
+                weekday: [sat, sun]
+                after: "07:05:00"
+                before: "17:05:00"
+actions:
+  - action: script.stop_ev_today
+```
+
+If you use both, *Charge EV tonight* pressed on a weekend morning would let the charger’s daytime schedule start the car that same afternoon, without the battery being held. Switch the charger to its scheduled mode only after 17:00 in that case.
 
 **Switches that show what’s on tonight.** Buttons and scripts have no state, so a dashboard or Apple Home can’t show whether one is on. Template switches can: each one is on when its mode is set for tonight, and switching one on first ends Charge EV tonight if that was on. You can also create them in the UI as *Template › Switch* helpers.
 

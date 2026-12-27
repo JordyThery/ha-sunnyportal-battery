@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0 — 2026-12-27
+
+- **Hold battery today** keeps the battery from charging and discharging during today’s daytime window, for example while an electric car charges during cheap weekend hours. The hold is removed automatically afterwards. The window is 11:00–17:00 by default; you can change it in **Configure**.
+- **Cancel today** ends the hold early, and the **Today** sensor shows whether it is on.
+- The night and the daytime window can’t be set at the same time: cancel one first, or wait until it has ended.
+
 ## 0.3.1 — 2026-12-23
 
 - A night set with **Charge** or **Hold battery tonight** is now also removed in the morning when Sunny Portal reports an error and saves the change only minutes later, even if you pressed **Cancel tonight** in between.
