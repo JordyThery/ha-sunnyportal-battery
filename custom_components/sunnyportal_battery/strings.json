@@ -38,11 +38,13 @@
   "options": {
     "step": {
       "init": {
-        "title": "Overnight window",
-        "description": "Used by the Charge tonight and Hold tonight buttons. Times are HH:MM in 5-minute steps; the window cannot cross midnight. Set the charging power with the Overnight charging power entity.",
+        "title": "Overnight and daytime windows",
+        "description": "The overnight window is used by Charge tonight and Hold tonight, the daytime window by Hold today. Times are HH:MM in 5-minute steps; a window cannot cross midnight. Set the charging power with the Overnight charging power entity.",
         "data": {
-          "night_start": "Start",
-          "night_end": "End"
+          "night_start": "Overnight start",
+          "night_end": "Overnight end",
+          "day_start": "Daytime start",
+          "day_end": "Daytime end"
         }
       }
     },
@@ -67,6 +69,13 @@
           "charge": "Charge",
           "hold": "Hold"
         }
+      },
+      "today": {
+        "name": "Today",
+        "state": {
+          "off": "Off",
+          "hold": "Hold"
+        }
       }
     },
     "button": {
@@ -78,6 +87,12 @@
       },
       "cancel_tonight": {
         "name": "Cancel tonight"
+      },
+      "hold_today": {
+        "name": "Hold battery today"
+      },
+      "cancel_today": {
+        "name": "Cancel today"
       },
       "clear_windows": {
         "name": "Clear all charging windows"
@@ -117,6 +132,26 @@
     "cancel_tonight": {
       "name": "Cancel tonight",
       "description": "Removes the windows added by Charge or Hold tonight. A window that has started runs to its end.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Config entry",
+          "description": "Only needed with more than one Sunny Portal system."
+        }
+      }
+    },
+    "hold_today": {
+      "name": "Hold battery today",
+      "description": "Adds 0 W windows for today’s daytime window only, so the battery neither charges nor discharges; they are removed again after it.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Config entry",
+          "description": "Only needed with more than one Sunny Portal system."
+        }
+      }
+    },
+    "cancel_today": {
+      "name": "Cancel today",
+      "description": "Removes the windows added by Hold today. A window that has started runs to its end.",
       "fields": {
         "config_entry_id": {
           "name": "Config entry",

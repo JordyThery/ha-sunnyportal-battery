@@ -146,9 +146,17 @@ def _register_services(hass: HomeAssistant) -> None:
     async def cancel_tonight(call: ServiceCall) -> None:
         await _coordinator(hass, call).async_cancel_tonight()
 
+    async def hold_today(call: ServiceCall) -> None:
+        await _coordinator(hass, call).async_hold_today()
+
+    async def cancel_today(call: ServiceCall) -> None:
+        await _coordinator(hass, call).async_cancel_today()
+
     hass.services.async_register(DOMAIN, "set_windows", set_windows, schema=SET_WINDOWS_SCHEMA)
     hass.services.async_register(DOMAIN, "add_window", add_window, schema=ADD_WINDOW_SCHEMA)
     hass.services.async_register(DOMAIN, "clear_windows", clear_windows, schema=ENTRY_ONLY_SCHEMA)
     hass.services.async_register(DOMAIN, "charge_tonight", charge_tonight, schema=TONIGHT_SCHEMA)
     hass.services.async_register(DOMAIN, "hold_tonight", hold_tonight, schema=ENTRY_ONLY_SCHEMA)
     hass.services.async_register(DOMAIN, "cancel_tonight", cancel_tonight, schema=ENTRY_ONLY_SCHEMA)
+    hass.services.async_register(DOMAIN, "hold_today", hold_today, schema=ENTRY_ONLY_SCHEMA)
+    hass.services.async_register(DOMAIN, "cancel_today", cancel_today, schema=ENTRY_ONLY_SCHEMA)

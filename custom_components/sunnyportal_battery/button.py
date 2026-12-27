@@ -1,4 +1,4 @@
-"""Buttons: charge tonight, hold tonight, cancel tonight, clear all windows."""
+"""Buttons: charge tonight, hold tonight, cancel tonight, hold today, cancel today, clear all windows."""
 
 from __future__ import annotations
 
@@ -24,6 +24,8 @@ BUTTONS = (
     ),
     SPButtonDescription(key="hold_tonight", icon="mdi:battery-lock", press=lambda c: c.async_tonight(0)),
     SPButtonDescription(key="cancel_tonight", icon="mdi:battery-sync", press=lambda c: c.async_cancel_tonight()),
+    SPButtonDescription(key="hold_today", icon="mdi:battery-lock", press=lambda c: c.async_hold_today()),
+    SPButtonDescription(key="cancel_today", icon="mdi:battery-sync", press=lambda c: c.async_cancel_today()),
     SPButtonDescription(key="clear_windows", icon="mdi:calendar-remove", press=lambda c: c.async_clear()),
 )
 

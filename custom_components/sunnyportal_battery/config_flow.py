@@ -18,10 +18,14 @@ from homeassistant.helpers import selector
 
 from .api import SunnyPortalAuthError, SunnyPortalClient, SunnyPortalError
 from .const import (
+    CONF_DAY_END,
+    CONF_DAY_START,
     CONF_NIGHT_END,
     CONF_NIGHT_START,
     CONF_PLANT_ID,
     CONF_PLANT_NAME,
+    DEFAULT_DAY_END,
+    DEFAULT_DAY_START,
     DEFAULT_NIGHT_END,
     DEFAULT_NIGHT_START,
     DOMAIN,
@@ -127,27 +131,37 @@ class SunnyPortalConfigFlow(ConfigFlow, domain=DOMAIN):
         return SunnyPortalOptionsFlow()
 
 
+def _window(values: dict[str, Any], start_key: str, end_key: str) -> dict[str, str]:
+    """The start and end from the form, checked."""
+    start, end = normalize_time(values[start_key]), normalize_time(values[end_key])
+    if start == "24:00" or (end != "24:00" and end <= start):
+        raise WindowError("no time between start and end")
+    return {start_key: start, end_key: end}
+
+
 class SunnyPortalOptionsFlow(OptionsFlow):
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
             try:
-                start = normalize_time(user_input[CONF_NIGHT_START])
-                end = normalize_time(user_input[CONF_NIGHT_END])
-                if start == "24:00" or (end != "24:00" and end <= start):
-                    raise WindowError("no time between start and end")
+                times = {
+                    **_window(user_input, CONF_NIGHT_START, CONF_NIGHT_END),
+                    **_window(user_input, CONF_DAY_START, CONF_DAY_END),
+                }
             except WindowError:
                 errors["base"] = "invalid_window"
             else:
                 # the charging power is set with the Overnight charging power number; an older value stays as its default
                 return self.async_create_entry(
-                    data={**self.config_entry.options, CONF_NIGHT_START: start, CONF_NIGHT_END: end}
+                    data={**self.config_entry.options, **times}
                 )
         opts = self.config_entry.options
         schema = vol.Schema(
             {
                 vol.Required(CONF_NIGHT_START, default=opts.get(CONF_NIGHT_START, DEFAULT_NIGHT_START)): str,
                 vol.Required(CONF_NIGHT_END, default=opts.get(CONF_NIGHT_END, DEFAULT_NIGHT_END)): str,
+                vol.Required(CONF_DAY_START, default=opts.get(CONF_DAY_START, DEFAULT_DAY_START)): str,
+                vol.Required(CONF_DAY_END, default=opts.get(CONF_DAY_END, DEFAULT_DAY_END)): str,
             }
         )
         return self.async_show_form(step_id="init", data_schema=schema, errors=errors)

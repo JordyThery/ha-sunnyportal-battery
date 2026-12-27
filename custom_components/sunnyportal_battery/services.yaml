@@ -23,6 +23,18 @@ cancel_tonight:
       selector:
         config_entry:
           integration: sunnyportal_battery
+hold_today:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: sunnyportal_battery
+cancel_today:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: sunnyportal_battery
 clear_windows:
   fields:
     config_entry_id:

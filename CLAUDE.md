@@ -34,7 +34,8 @@ Sets the Sunny Home Manager 2.0’s time-controlled battery charging windows in 
 ## Rules
 
 - **Only time-controlled charging changes.** Never change forecast-based or prioritized charging, peak load shaving or the optimization target, and never write the inverter’s own parameters from here.
-- **Leave Jordy’s own windows alone.** The one-night buttons add and remove only the window they created; a window with the same slot that they didn’t create is refused, not overwritten. With time-controlled charging off, a night is also refused when one of his own windows would run before the cleanup (there is one on/off flag for all windows).
+- **One plan at a time.** A plan is a night or today’s daytime hold (`kind` in the stored `pending`, none means night). While one is in effect the other is refused, never replaced.
+- **Leave Jordy’s own windows alone.** The one-time buttons add and remove only the window they created; a window with the same slot that they didn’t create is refused, not overwritten. With time-controlled charging off, a night is also refused when one of his own windows would run before the cleanup (there is one on/off flag for all windows).
 - **No real identifiers in the repo.** No SMA ID, password, plant ID, serial or hostname of Jordy’s system in code, tests, docs or commit messages; tests use made-up values (the plant ID in tests is fictional).
 - **Live tests** on Jordy’s system only with his go, at most 4000 W, and always back to the state before the test (check in Sunny Portal itself). Never type his passwords: he signs in himself.
 - No new third-party dependencies (the manifest has no requirements; `aiohttp` comes with Home Assistant) without asking Jordy.

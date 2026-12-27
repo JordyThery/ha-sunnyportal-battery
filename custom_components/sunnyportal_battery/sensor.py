@@ -1,4 +1,4 @@
-"""Sensors: the configured charging windows and tonight's one-night window."""
+"""Sensors: the configured charging windows and tonight's one-time windows."""
 
 from __future__ import annotations
 
@@ -8,13 +8,15 @@ from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from .const import KIND_DAY, KIND_NIGHT
+from .coordinator import windows_of
 from .entity import SunnyPortalEntity
 from .model import ChargingWindow
 
 
 async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddEntitiesCallback) -> None:
     coordinator = entry.runtime_data
-    async_add_entities([ChargingWindowsSensor(coordinator), TonightSensor(coordinator)])
+    async_add_entities([ChargingWindowsSensor(coordinator), TonightSensor(coordinator), TodaySensor(coordinator)])
 
 
 class ChargingWindowsSensor(SunnyPortalEntity, SensorEntity):
@@ -45,31 +47,30 @@ class ChargingWindowsSensor(SunnyPortalEntity, SensorEntity):
         }
 
 
-class TonightSensor(SunnyPortalEntity, SensorEntity):
-    """What the one-night buttons scheduled: off, charge or hold."""
+class PlanSensor(SunnyPortalEntity, SensorEntity):
+    """What a one-time button scheduled, for the night or for today's daytime window: off, charge or hold."""
 
-    _attr_icon = "mdi:weather-night"
     _attr_device_class = SensorDeviceClass.ENUM
-    _attr_options = ["off", "charge", "hold"]
-
-    def __init__(self, coordinator) -> None:
-        super().__init__(coordinator, "tonight")
+    _kind: str
 
     @property
     def available(self) -> bool:
-        # tonight's plan is kept in Home Assistant: it stays readable when one Sunny Portal read fails
+        # the plan is kept in Home Assistant: it stays readable when one Sunny Portal read fails
         return True
 
     @property
     def native_value(self) -> str:
-        return self.coordinator.tonight_state
+        return self.coordinator.state_of(self._kind)
+
+    def _configured(self) -> dict[str, Any]:
+        raise NotImplementedError
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        night = self.coordinator.tonight
-        windows = self.coordinator.tonight_windows
-        if not night or not windows:
-            return {"night_start": self.coordinator.night_start, "night_end": self.coordinator.night_end}
+        plan = self.coordinator.plan_of(self._kind)
+        windows = windows_of(plan)
+        if not plan or not windows:
+            return self._configured()
         first, last = windows[0], windows[-1]
         return {
             "start": first.start,
@@ -78,6 +79,34 @@ class TonightSensor(SunnyPortalEntity, SensorEntity):
             "day": first.days[0] if first.days else None,
             "window": ChargingWindow(first.start, last.end, first.power, first.days).describe(),
             "blocks": [w.describe() for w in windows],
-            "removed_at": night["remove_at"],  # when the windows will be removed (name kept for existing automations)
-            "confirmed": night.get("confirmed") is not False,
+            "removed_at": plan["remove_at"],  # when the windows will be removed (name kept for existing automations)
+            "confirmed": plan.get("confirmed") is not False,
         }
+
+
+class TonightSensor(PlanSensor):
+    """The coming night."""
+
+    _attr_icon = "mdi:weather-night"
+    _kind = KIND_NIGHT
+
+    def __init__(self, coordinator) -> None:
+        super().__init__(coordinator, "tonight")
+        self._attr_options = ["off", "charge", "hold"]
+
+    def _configured(self) -> dict[str, Any]:
+        return {"night_start": self.coordinator.night_start, "night_end": self.coordinator.night_end}
+
+
+class TodaySensor(PlanSensor):
+    """Today's daytime window."""
+
+    _attr_icon = "mdi:weather-sunny"
+    _kind = KIND_DAY
+
+    def __init__(self, coordinator) -> None:
+        super().__init__(coordinator, "today")
+        self._attr_options = ["off", "hold"]
+
+    def _configured(self) -> dict[str, Any]:
+        return {"day_start": self.coordinator.day_start, "day_end": self.coordinator.day_end}
