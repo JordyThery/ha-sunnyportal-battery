@@ -116,7 +116,7 @@ async def test_pressing_again_after_a_failure(hass: HomeAssistant, portal, freez
     await _press(hass, "hold_battery_tonight")
     await _fail(hass, portal, "charge_battery_tonight")
     await _press(hass, button)
-    assert _powers(portal) == [4000 if button.startswith("charge") else 0] * 6
+    assert _powers(portal) == [4000 if button.startswith("charge") else 0] * 12
     assert _tonight(hass).state == ("charge" if button.startswith("charge") else "hold")
     await _morning(hass, freezer)
     assert portal.config == REAL_CONFIG
@@ -184,7 +184,9 @@ async def test_dropped_night_restores_the_replaced_one(hass: HomeAssistant, port
 async def test_restored_night_keeps_what_the_user_changed(hass: HomeAssistant, portal, freezer):
     """A window of the user's own, added while the change was unconfirmed, stays active after the night."""
     _tuesday_evening(freezer)
-    await _setup(hass)
+    entry = await _setup(hass)
+    hass.config_entries.async_update_entry(entry, options={"night_end": "04:00"})  # nine blocks: room for an own window
+    await hass.async_block_till_done()
     await _hold_then_lost_charge(hass, portal)
     await hass.services.async_call(
         DOMAIN, "add_window", {"start": "12:00", "end": "14:00", "power": 2000, "days": ["Saturday"]}, blocking=True

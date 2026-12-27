@@ -55,16 +55,16 @@ async def test_hold_tonight_and_auto_cleanup(hass: HomeAssistant, portal, freeze
     )
     tf = portal.config["timeframeBasedBatteryCharging"]
     assert tf["isActive"] is True
-    # one-hour blocks, so a cancel takes effect at the next full hour
+    # half-hour blocks, so a cancel takes effect within half an hour
     assert tf["timeframes"] == [
         {
             "isNominalChargingPower": False,
             "chargingPower": 0,
-            "timestampStartLocal": f"{h:02d}:00:00",
-            "timestampEndLocal": f"{h + 1:02d}:00:00",
+            "timestampStartLocal": f"{m // 60:02d}:{m % 60:02d}:00",
+            "timestampEndLocal": f"{(m + 30) // 60:02d}:{(m + 30) % 60:02d}:00",
             "validDays": ["Wednesday"],  # Tuesday 22:00 -> the coming night is Wednesday 01:00
         }
-        for h in range(1, 7)
+        for m in range(60, 420, 30)
     ]
     state = hass.states.get(f"sensor.{PREFIX}_tonight")
     assert state.state == "hold"
@@ -73,7 +73,7 @@ async def test_hold_tonight_and_auto_cleanup(hass: HomeAssistant, portal, freeze
     assert state.attributes["day"] == "Wednesday"
     assert state.attributes["device_class"] == "enum"
     assert state.attributes["options"] == ["off", "charge", "hold"]
-    assert len(state.attributes["blocks"]) == 6
+    assert len(state.attributes["blocks"]) == 12
 
     # after 07:01 the window is removed and the original state is back
     freezer.move_to(dt_util.as_utc(datetime(2026, 12, 2, 7, 2, tzinfo=dt_util.get_default_time_zone())))
@@ -184,7 +184,7 @@ async def test_longer_blocks_when_slots_are_short(hass: HomeAssistant, portal, f
     )
     tf = portal.config["timeframeBasedBatteryCharging"]["timeframes"]
     ours = [(t["timestampStartLocal"], t["timestampEndLocal"]) for t in tf[9:]]
-    # three free slots: three-hour steps instead of six one-hour blocks
+    # three free slots: three-hour steps instead of twelve half-hour blocks
     assert ours == [("01:00:00", "03:00:00"), ("03:00:00", "06:00:00"), ("06:00:00", "07:00:00")]
     assert len(tf) == 12
 
@@ -203,7 +203,7 @@ async def test_error_after_saving_counts_as_saved(hass: HomeAssistant, portal, f
     await _setup(hass)
     portal.put_error = "saved"
     await _press(hass, "hold_battery_tonight")
-    assert len(portal.config["timeframeBasedBatteryCharging"]["timeframes"]) == 6
+    assert len(portal.config["timeframeBasedBatteryCharging"]["timeframes"]) == 12
     assert hass.states.get(f"sensor.{PREFIX}_tonight").state == "hold"
     await _press(hass, "cancel_tonight")
     assert portal.config["timeframeBasedBatteryCharging"]["timeframes"] == []

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1 — 2026-12-27
+
+- **Cancel tonight** and **Cancel today** take effect sooner: the night and the daytime window are now set in blocks of 20 or 30 minutes instead of one hour, so the battery returns to normal operation at the end of the current block.
+- With fewer free windows in Sunny Portal, the blocks get longer so they still fit. Adding a window of your own while all 12 are in use now tells you what to do.
+
 ## 0.4.0 — 2026-12-27
 
 - **Hold battery today** keeps the battery from charging and discharging during today’s daytime window, for example while an electric car charges during cheap weekend hours. The hold is removed automatically afterwards. The window is 11:00–17:00 by default; you can change it in **Configure**.

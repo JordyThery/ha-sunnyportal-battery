@@ -212,20 +212,19 @@ def _clock(minutes: int) -> str:
 
 
 def night_blocks(start: str, end: str, max_blocks: int) -> list[tuple[str, str]]:
-    """Split start-end into back-to-back blocks on whole hours, at most `max_blocks` of them.
+    """Split start-end into back-to-back blocks, as short as `max_blocks` allows: 20 or 30 minutes, or whole hours.
 
     The Sunny Home Manager finishes a window it has started even if the window is removed,
     but drops windows that haven't started yet. Short blocks let a cancel take effect at the
-    next block instead of at the end of the night. With too few free slots the blocks get
-    longer (2 hours, 3 hours, ...) until they fit.
-    For 01:00-07:00: 01:00-02:00, 02:00-03:00, ... 06:00-07:00.
+    next block instead of at the end of the night. With fewer free slots the blocks get longer
+    until they fit. With all 12 free: 13:00-17:00 in blocks of 20 minutes, 01:00-07:00 in blocks of 30.
     """
     first, last = _minutes(start), _minutes(end)
     if last <= first:
         raise WindowError("A window cannot cross midnight; split it in two")
     if max_blocks < 1:
         raise WindowError(f"Sunny Portal allows at most {MAX_TIMEFRAMES} windows and they are all in use")
-    for step in range(60, 24 * 60 + 60, 60):
+    for step in (20, 30, *range(60, 24 * 60 + 60, 60)):
         cuts = [m for m in range(step, 24 * 60, step) if first < m < last]
         edges = [first, *cuts, last]
         if len(edges) - 1 <= max_blocks:

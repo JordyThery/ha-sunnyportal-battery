@@ -142,7 +142,7 @@ class SunnyPortalCoordinator(DataUpdateCoordinator[BatteryConfig]):
 
     @property
     def pending_windows(self) -> list[ChargingWindow]:
-        """The windows of the last night that was set (one-hour blocks)."""
+        """The windows of the last night that was set (in blocks)."""
         return windows_of(self.pending)
 
     @property
@@ -271,6 +271,12 @@ class SunnyPortalCoordinator(DataUpdateCoordinator[BatteryConfig]):
         async with self._lock:
             current = await self._read()
             windows = [w for w in current.windows if not w.same_slot(window)] + [window]
+            ours = sum(self._is_ours(w) for w in windows)
+            if len(windows) > MAX_TIMEFRAMES and ours:
+                raise HomeAssistantError(
+                    f"All {MAX_TIMEFRAMES} windows Sunny Portal allows are in use, {ours} of them for a one-time charge or "
+                    "hold. Cancel that first, add this window and then set it again"
+                )
             await self._write(active=True, windows=windows, current=current)
             if self.pending:
                 await self._update_pending(was_active=True)  # an own window: keep the feature on after the night
@@ -294,9 +300,9 @@ class SunnyPortalCoordinator(DataUpdateCoordinator[BatteryConfig]):
     async def async_tonight(self, power: int | None) -> None:
         """Add windows for the coming night only; they are removed again after the night.
 
-        The night is split into one-hour blocks: the Home Manager finishes a block it has
+        The night is split into short blocks: the Home Manager finishes a block it has
         started but drops blocks that haven't started, so Cancel tonight takes effect at the
-        next full hour instead of at the end of the night.
+        next block instead of at the end of the night.
 
         A night that is already set is replaced in the same write, after the new one has been
         checked, so a failure leaves the old night in place.

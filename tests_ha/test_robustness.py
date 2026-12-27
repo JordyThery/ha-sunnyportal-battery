@@ -39,7 +39,7 @@ async def test_hold_and_charge_at_once_end_consistent(hass: HomeAssistant, porta
     portal.put_delay = 20
     await asyncio.gather(_press(hass, "hold_battery_tonight"), _press(hass, "charge_battery_tonight"))
     powers = {tf["chargingPower"] for tf in _tf(portal)["timeframes"]}
-    assert len(_tf(portal)["timeframes"]) == 6 and len(powers) == 1
+    assert len(_tf(portal)["timeframes"]) == 12 and len(powers) == 1
     state = hass.states.get(f"sensor.{PREFIX}_tonight").state
     assert state == ("hold" if powers == {0} else "charge")
     await _morning(hass, freezer)
@@ -92,11 +92,11 @@ async def test_late_save_is_still_removed(hass: HomeAssistant, portal, freezer):
             {
                 "isNominalChargingPower": False,
                 "chargingPower": 0,
-                "timestampStartLocal": f"{h:02d}:00:00",
-                "timestampEndLocal": f"{h + 1:02d}:00:00",
+                "timestampStartLocal": f"{m // 60:02d}:{m % 60:02d}:00",
+                "timestampEndLocal": f"{(m + 30) // 60:02d}:{(m + 30) % 60:02d}:00",
                 "validDays": ["Wednesday"],
             }
-            for h in range(1, 7)
+            for m in range(60, 420, 30)
         ],
     )
     await coordinator.async_refresh()
@@ -133,7 +133,9 @@ async def test_unconfirmed_night_is_dropped_when_it_never_arrives(hass: HomeAssi
 
 async def test_cleanup_keeps_feature_on_after_own_window(hass: HomeAssistant, portal, freezer):
     _tuesday_evening(freezer)
-    await _setup(hass)
+    entry = await _setup(hass)
+    hass.config_entries.async_update_entry(entry, options={"night_end": "04:00"})  # nine blocks: room for an own window
+    await hass.async_block_till_done()
     await _press(hass, "hold_battery_tonight")
     await hass.services.async_call(
         DOMAIN, "add_window", {"start": "12:00", "end": "14:00", "power": 2000, "days": ["Saturday"]}, blocking=True

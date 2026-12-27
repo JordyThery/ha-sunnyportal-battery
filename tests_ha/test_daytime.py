@@ -46,7 +46,9 @@ async def test_hold_today_and_auto_cleanup(hass: HomeAssistant, portal, freezer)
     await _setup(hass)
     assert _state(hass, "today").attributes["day_start"] == "11:00"
     await _press(hass, "hold_battery_today")
-    assert _slots(portal) == [(f"{h}:00", f"{h + 1}:00", 0, ["Saturday"]) for h in range(11, 17)]
+    assert _slots(portal) == [
+        (f"{m // 60}:{m % 60:02d}", f"{(m + 30) // 60}:{(m + 30) % 60:02d}", 0, ["Saturday"]) for m in range(660, 1020, 30)
+    ]
     assert _state(hass, "today").state == "hold"
     assert _state(hass, "today").attributes["window"] == "Sat 11:00-17:00 @ 0 W"
     assert _state(hass, "tonight").state == "off"
@@ -94,7 +96,7 @@ async def test_night_and_day_never_replace_each_other(hass: HomeAssistant, porta
     assert portal.config == before
     await _go(hass, freezer, 5, 17, 2)
     await _press(hass, "hold_battery_tonight")
-    assert _slots(portal)[0] == ("01:00", "02:00", 0, ["Sunday"])
+    assert _slots(portal)[0] == ("01:00", "01:30", 0, ["Sunday"])
 
 
 async def test_removed_after_a_restart(hass: HomeAssistant, portal, freezer):
@@ -170,7 +172,7 @@ async def test_options(hass: HomeAssistant, portal, freezer):
     )
     await hass.async_block_till_done()
     await _press(hass, "hold_battery_today")
-    assert [s[:2] for s in _slots(portal)] == [("12:00", "13:00"), ("13:00", "14:00")]
+    assert [s[:2] for s in _slots(portal)][:2] == [("12:00", "12:20"), ("12:20", "12:40")] and len(_slots(portal)) == 6
 
 
 async def test_night_after_a_failed_cleanup(hass: HomeAssistant, portal, freezer):
@@ -182,8 +184,20 @@ async def test_night_after_a_failed_cleanup(hass: HomeAssistant, portal, freezer
     with patch("custom_components.sunnyportal_battery.coordinator._READ_RETRY_DELAY", 0):
         await _go(hass, freezer, 5, 17, 2)
     portal.get_errors = 0
-    assert len(_slots(portal)) == 6
+    assert len(_slots(portal)) == 12
     await _press(hass, "charge_battery_tonight")
     assert {s[3][0] for s in _slots(portal)} == {"Sunday"} and _state(hass, "tonight").state == "charge"
     await _go(hass, freezer, 6, 7, 2)
     assert portal.config == REAL_CONFIG
+
+
+async def test_own_window_while_all_are_in_use(hass: HomeAssistant, portal, freezer):
+    _at(freezer, 5, 9)
+    await _setup(hass)
+    await _press(hass, "hold_battery_today")
+    before = copy.deepcopy(portal.config)
+    with pytest.raises(HomeAssistantError, match="Cancel that first"):
+        await hass.services.async_call(
+            DOMAIN, "add_window", {"start": "20:00", "end": "21:00", "power": 0, "days": ["Mon"]}, blocking=True
+        )
+    assert portal.config == before

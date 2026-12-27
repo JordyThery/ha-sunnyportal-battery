@@ -1,5 +1,7 @@
 from datetime import datetime
 
+import itertools
+
 import pytest
 from sunnyportal_battery.model import (
     BatteryConfig,
@@ -129,14 +131,19 @@ def test_next_window(now, expected_day, expected_end):
 
 
 def test_night_blocks():
-    assert night_blocks("01:00", "07:00", 12) == [
+    half_hours = night_blocks("01:00", "07:00", 12)
+    assert len(half_hours) == 12 and half_hours[0] == ("01:00", "01:30") and half_hours[-1] == ("06:30", "07:00")
+    twenty = night_blocks("13:00", "17:00", 12)
+    assert len(twenty) == 12 and twenty[0] == ("13:00", "13:20") and twenty[-1] == ("16:40", "17:00")
+    assert all(a[1] == b[0] for blocks in (half_hours, twenty) for a, b in itertools.pairwise(blocks))
+    assert night_blocks("01:00", "07:00", 11) == [
         ("01:00", "02:00"), ("02:00", "03:00"), ("03:00", "04:00"),
         ("04:00", "05:00"), ("05:00", "06:00"), ("06:00", "07:00"),
     ]
-    assert night_blocks("00:30", "02:15", 12) == [("00:30", "01:00"), ("01:00", "02:00"), ("02:00", "02:15")]
+    assert night_blocks("00:30", "02:15", 3) == [("00:30", "01:00"), ("01:00", "02:00"), ("02:00", "02:15")]
     assert night_blocks("01:00", "07:00", 3) == [("01:00", "03:00"), ("03:00", "06:00"), ("06:00", "07:00")]
     assert night_blocks("01:00", "07:00", 1) == [("01:00", "07:00")]
-    assert night_blocks("22:00", "24:00", 12) == [("22:00", "23:00"), ("23:00", "24:00")]
+    assert night_blocks("22:00", "24:00", 2) == [("22:00", "23:00"), ("23:00", "24:00")]
     with pytest.raises(WindowError):
         night_blocks("01:00", "07:00", 0)
 
